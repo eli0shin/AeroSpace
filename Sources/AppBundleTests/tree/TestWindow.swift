@@ -7,25 +7,32 @@ final class TestWindow: Window, CustomStringConvertible {
     var isMacosFullscreenForTest = false
 
     @MainActor
-    private init(_ id: OpaqueWindowId, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat, _ rect: Rect?) {
+    private init(_ id: OpaqueWindowId, _ app: TestApp, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat, _ rect: Rect?) {
         _rect = rect
-        super.init(id: id, TestApp.shared, lastFloatingSize: nil, parent: parent, adaptiveWeight: adaptiveWeight, index: INDEX_BIND_LAST)
+        super.init(id: id, app, lastFloatingSize: nil, parent: parent, adaptiveWeight: adaptiveWeight, index: INDEX_BIND_LAST)
     }
 
     @discardableResult
     @MainActor
-    static func new(id: OpaqueWindowId, parent: NonLeafTreeNodeObject, adaptiveWeight: CGFloat = 1, rect: Rect? = nil) -> TestWindow {
-        let wi = TestWindow(id, parent, adaptiveWeight, rect)
-        TestApp.shared._windows.append(wi)
+    static func new(
+        id: OpaqueWindowId,
+        parent: NonLeafTreeNodeObject,
+        adaptiveWeight: CGFloat = 1,
+        rect: Rect? = nil,
+        app: TestApp = TestApp.shared,
+    ) -> TestWindow {
+        let wi = TestWindow(id, app, parent, adaptiveWeight, rect)
+        app._windows.append(wi)
         return wi
     }
+
+    var testApp: TestApp { app as! TestApp }
 
     nonisolated var description: String { "TestWindow(\(windowId))" }
 
     @MainActor
     override func nativeFocus() {
-        appForTests = TestApp.shared
-        TestApp.shared.focusedWindow = self
+        testApp.nativeFocus(self)
     }
 
     override func closeAxWindow() {

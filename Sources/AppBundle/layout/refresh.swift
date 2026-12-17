@@ -41,9 +41,7 @@ func runHeavyCompleteRefreshSession(
     let res = await Result {
         try await withDecisionLogSession(.heavy, event, trigger: trigger, triggers: triggers) {
             try await $refreshSessionEvent.withValue(event) {
-                let nativeFocused = try await getNativeFocusedWindow(.cancellable)
-                if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, .cancellable) }
-                updateFocusCache(nativeFocused)
+                try await syncFocusFromMacOs(.cancellable)
 
                 if shouldLayoutWorkspaces && optimisticallyPreLayoutWorkspaces { try await layoutWorkspaces() }
 
@@ -88,9 +86,7 @@ private func runLightSessionBody<T>(
     body: @MainActor () async throws -> T,
 ) async throws -> T {
     try await $refreshSessionEvent.withValue(event) {
-        let nativeFocused = try await getNativeFocusedWindow(.cancellable)
-        if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, .cancellable) }
-        updateFocusCache(nativeFocused)
+        try await syncFocusFromMacOs(.cancellable)
         let focusBefore = globalFocus.windowOrNil
 
         await refreshModel_nonCancellable()

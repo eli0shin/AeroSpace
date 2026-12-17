@@ -330,6 +330,12 @@ enum Ax {
         key: kAXFocusedWindowAttribute,
         getter: windowOrNil,
     )
+    /// Unlike focusedWindowAttr, doesn't drop the element if its window id can't be read in time,
+    /// so that the caller can tell a timeout from "not a window"
+    static let focusedWindowElementAttr = ReadableAttrImpl<any AxUiElementMock>(
+        key: kAXFocusedWindowAttribute,
+        getter: castToAxUiElementMock,
+    )
     //static let mainWindowAttr = ReadableAttrImpl<AXUIElement>(
     //    key: kAXMainWindowAttribute,
     //    getter: tryGetWindow

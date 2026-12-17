@@ -2,6 +2,13 @@ import Common
 
 @MainActor private var lastKnownNativeFocusedWindowId: OpaqueWindowId? = nil
 
+/// Every session starts with it
+@MainActor func syncFocusFromMacOs(_ cm: CancellationMode) async throws {
+    let nativeFocused = try await getNativeFocusedWindow(cm).valueOrNil()
+    if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, cm) }
+    updateFocusCache(nativeFocused)
+}
+
 /// The data should flow (from nativeFocused to focused) and
 ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)
 /// Alternative names: takeFocusFromMacOs, syncFocusFromMacOs
@@ -32,4 +39,8 @@ import Common
         noteNativeFocusAgrees()
     }
     (nativeFocused?.app as? MacApp)?.lastFocusedNativeWindowOpaqueId = nativeFocused?.windowId
+}
+
+@MainActor func resetFocusCacheForTests() {
+    lastKnownNativeFocusedWindowId = nil
 }

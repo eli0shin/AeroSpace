@@ -130,7 +130,7 @@ final class DecisionLogFileWriter: Sendable {
     init(directory: URL) {
         self.directory = directory
         unsafe timeFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        unsafe timeFormatter.timeZone = .current
+        unsafe timeFormatter.timeZone = .autoupdatingCurrent
     }
 
     func append(_ entry: DecisionLogEntry) {

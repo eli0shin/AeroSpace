@@ -230,23 +230,40 @@ enum DecisionLogSessionType: String {
 
 // MARK: - Focus as macOS reports it
 
-@MainActor private var lastNativeFocusReport: (macos: OpaqueWindowId?, aerospace: OpaqueWindowId?, decision: String)? = nil
+// periphery:ignore - Equatable
+private struct NativeFocusReport: Equatable {
+    let frontmostApp: String?
+    let macos: OpaqueWindowId?
+    let aerospace: OpaqueWindowId?
+    let decision: String
+}
 
-/// Records what AeroSpace did with macOS's report of the focused window. Repeated reports with the same outcome are
-/// recorded once.
+@MainActor private var lastNativeFocusReport: NativeFocusReport? = nil
+
+/// Records what AeroSpace did with macOS's report of the focused window. Consecutive identical reports are recorded once.
 @MainActor func recordNativeFocusReport(_ nativeFocused: Window?, decision: String) {
     let aerospaceFocus = globalFocus
-    let report = (macos: nativeFocused?.windowId, aerospace: aerospaceFocus.windowOrNil?.windowId, decision: decision)
-    if let last = lastNativeFocusReport, last.macos == report.macos, last.aerospace == report.aerospace, last.decision == report.decision {
-        return
-    }
+    let frontmostApp = frontmostAppForDecisionLog
+    let report = NativeFocusReport(
+        frontmostApp: frontmostApp,
+        macos: nativeFocused?.windowId,
+        aerospace: aerospaceFocus.windowOrNil?.windowId,
+        decision: decision,
+    )
+    if report == lastNativeFocusReport { return }
     lastNativeFocusReport = report
     recordDecision("native-focus", [
-        "frontmostApp": .string(frontmostAppForDecisionLog),
+        "frontmostApp": .string(frontmostApp),
         "macosFocusedWindow": decisionLogValue(nativeFocused),
         "decision": .string(decision),
         "aerospaceFocus": aerospaceFocus.decisionLogValue,
     ])
+}
+
+/// macOS and AeroSpace agree on the focused window. Ends a run of identical reports, so that the next disagreement is
+/// recorded even if it repeats an earlier one.
+@MainActor func noteNativeFocusAgrees() {
+    lastNativeFocusReport = nil
 }
 
 @MainActor private var frontmostAppForDecisionLog: String? {

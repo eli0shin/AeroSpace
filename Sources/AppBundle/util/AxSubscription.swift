@@ -16,7 +16,10 @@ final class AxSubscription {
 
     private func subscribe(_ key: String) throws -> Bool {
         axThreadToken.checkEquals(axTaskLocalAppThreadToken)
-        if AXObserverAddNotification(obs, ax, key as CFString, nil) == .success {
+        let start = ContinuousClock.now
+        let error = AXObserverAddNotification(obs, ax, key as CFString, nil)
+        recordAxCallIfSlow("subscribe \(key)", since: start, error)
+        if error == .success {
             notifKeys.insert(key)
             return true
         } else {

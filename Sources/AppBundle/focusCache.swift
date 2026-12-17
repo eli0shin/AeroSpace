@@ -28,6 +28,8 @@ import Common
                 ? "ignored: no focused window (or the app didn't answer)"
                 : "ignored: same window as the last report",
         )
+    } else {
+        noteNativeFocusAgrees()
     }
     (nativeFocused?.app as? MacApp)?.lastFocusedNativeWindowOpaqueId = nativeFocused?.windowId
 }

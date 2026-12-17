@@ -98,6 +98,26 @@ struct DecisionLogTest {
         assertEquals(globalFocus.workspace.name, "b")
     }
 
+    @Test func testStaleMacosFocusReportIsRecordedAgainAfterFocusAgreedInBetween() {
+        let windowA = TestWindow.new(id: 1001, parent: Workspace.get(byName: "a").rootTilingContainer)
+        let windowB = TestWindow.new(id: 1002, parent: Workspace.get(byName: "b").rootTilingContainer)
+        assertTrue(windowA.focusWindow())
+        updateFocusCache(windowA)
+        clearEntries()
+
+        // macOS is stuck on A while AeroSpace goes B -> A -> B
+        assertTrue(windowB.focusWindow())
+        updateFocusCache(windowA)
+        assertTrue(windowA.focusWindow())
+        updateFocusCache(windowA)
+        assertTrue(windowB.focusWindow())
+        updateFocusCache(windowA)
+
+        let reports = entries(kind: "native-focus")
+        assertEquals(reports.map { $0["decision"] }, ["ignored: same window as the last report", "ignored: same window as the last report"])
+        assertEquals(reports.map { $0["aerospaceFocus"]?["window"]?["id"] }, [1002, 1002])
+    }
+
     @Test func testWindowMovedByCommandIsRecorded() async throws {
         let window = TestWindow.new(id: 1001, parent: Workspace.get(byName: "a").rootTilingContainer)
         assertTrue(window.focusWindow())

@@ -116,7 +116,10 @@ final class MacApp: AbstractApp {
         guard let nativeWindowId = nativeWindowId(of: windowId) else { return }
         _ = withWindowAsync(windowId, .cancellable) { [windows] window, job in
             guard let closeButton = window.getIndividual(Ax.closeButtonAttr).valueOrNil() else { return }
-            if AXUIElementPerformAction(closeButton.cast, kAXPressAction as CFString) == .success {
+            let start = ContinuousClock.now
+            let error = AXUIElementPerformAction(closeButton.cast, kAXPressAction as CFString)
+            recordAxCallIfSlow("perform AXPress on the close button", since: start, error)
+            if error == .success {
                 windows.threadGuarded.removeValue(forKey: nativeWindowId)
             }
         }

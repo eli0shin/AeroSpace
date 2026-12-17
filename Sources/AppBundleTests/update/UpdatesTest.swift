@@ -215,6 +215,7 @@ struct UpdatesTest {
         #expect(steps[1]["latest"] == "1.0.1")
         #expect(steps[1]["decision"] == "download")
         #expect(steps[3]["plan"] == "install the 1.0.1 downloaded already")
+        #expect(steps[4]["notes"] == .array(["Removed the older copy at /Applications/AeroSpace.app."]))
         TrayMenuModel.shared.updateNotice = nil
     }
 

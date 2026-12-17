@@ -220,7 +220,7 @@ which leave out the install's notes about `PATH` and a running AeroSpace:
   folder first and renames it into place, and removes older and unfinished downloads.
 - `swap` checks the download's signature and version again and swaps it in for
   `~/Applications/AeroSpace.app` as an install does, wherever the running copy is, then links the
-  CLI and man pages and removes a copy of the fork in `/Applications`. Its notes (a copy it had to
+  CLI, man pages and shell completions and removes a copy of the fork in `/Applications`. Its notes (a copy it had to
   leave, Homebrew's cask, the Accessibility permission) go to stderr: `aerospace update` prints
   them, and the menu's restart records them in the decision log.
 

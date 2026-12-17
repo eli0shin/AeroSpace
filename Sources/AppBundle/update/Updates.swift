@@ -244,7 +244,10 @@ final class Updates {
         busy = .restarting(version)
         switch await source.swap(version) {
             case .success(let notes):
-                recordDecision("update", ["step": "installed", "version": .string(version.description)])
+                recordDecision("update", [
+                    "step": "installed", "version": .string(version.description),
+                    "notes": .array((said + notes).map { .string($0) }),
+                ])
                 ready = nil
                 restartPending = true
                 return .restart(version, said: said + notes)

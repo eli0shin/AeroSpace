@@ -51,6 +51,7 @@ mount=$tmp/mount
 mounted=0
 cleanup() {
     if ((mounted)); then
+        # Forcing can't change the .dmg: it's mounted read-only.
         hdiutil detach "$mount" -quiet || hdiutil detach "$mount" -force -quiet || true
     fi
     if ((search_list_changed)); then
@@ -237,17 +238,21 @@ done
 if [[ $signing == notarized ]]; then
     xcrun stapler validate "$inside" >&2
 fi
+# The app and the CLI run from a copy, taken as install.sh takes it, and only once the .dmg is
+# detached: macOS goes on reading a program on a volume after it exits, and the volume stays busy
+# (v1.0.0's detach exited 16, 45 ms after the CLI ran from it).
+installed=$tmp/installed/AeroSpace.app
+ditto "$inside" "$installed"
+if hdiutil detach "$mount" -quiet; then mounted=0; else step "couldn't detach $mount; cleanup forces it"; fi
 commit=$(git rev-parse HEAD)
-reported=$(plutil -extract CFBundleShortVersionString raw -o - "$inside/Contents/Info.plist")
+reported=$(plutil -extract CFBundleShortVersionString raw -o - "$installed/Contents/Info.plist")
 [[ $reported == "$version" ]] || fail "the app's Info.plist says \"$reported\", not $version"
-reported=$("$inside/Contents/MacOS/AeroSpace" --version)
+reported=$("$installed/Contents/MacOS/AeroSpace" --version)
 [[ $reported == "$version $commit" ]] || fail "the app reports \"$reported\", not \"$version $commit\""
 # The CLI also asks a running AeroSpace for its version; its own is the first line.
-reported=$("$inside/Contents/Helpers/aerospace" --version 2> /dev/null | head -1)
+reported=$("$installed/Contents/Helpers/aerospace" --version 2> /dev/null | head -1)
 [[ $reported == "aerospace CLI client version: $version $commit" ]] ||
     fail "the CLI reports \"$reported\", not $version $commit"
-hdiutil detach "$mount" -quiet
-mounted=0
 
 (cd "$out" && shasum -a 256 "$name.dmg" > "$name.dmg.sha256")
 step "$(cat "$out/$name.dmg.sha256")"

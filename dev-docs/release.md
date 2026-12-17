@@ -1,0 +1,216 @@
+# Releases of the fork
+
+`eli0shin/AeroSpace` releases the way Eli's other repos do (eli0shin/horde's `docs/release.md` is
+the standard): each user-visible PR adds a changeset, a bot PR gathers them into a version bump and
+changelog, and merging that PR tags the version, creates its GitHub Release and builds, signs,
+notarizes and uploads its download. Upstream's self-signed builds, zip and Homebrew cask
+(`script/publish-release.sh`, `script/build-brew-cask.sh`) aren't used.
+
+## The version
+
+The fork has its own version line, starting at 1.0.0, kept in the root `package.json`, a private
+package that exists only for versioning (nothing is published to npm). Upstream's versions are 0.x
+and every upstream tag ends in `-Alpha` or `-Beta` (`v0.22.2-Beta`); the fork's are plain
+`x.y.z` and its tags `v<x.y.z>`, so neither can be taken for the other. The fork's repository
+holds upstream's tags too.
+
+The release build passes the version to `build-release.sh --build-version`, so it's what
+`aerospace --version`, `AeroSpace.app/Contents/MacOS/AeroSpace --version`, the menu bar and the
+app's `CFBundleShortVersionString` report, beside the commit. Builds that aren't releases report
+`0.0.0-SNAPSHOT`, as upstream's do. Never edit the version by hand.
+
+## Adding a changeset
+
+Every user-visible PR adds a changeset: a change Eli would notice in the app, the CLI, the
+download or its install. Run `bun install` once, then:
+
+```sh
+bunx changeset          # pick the bump and write the summary
+```
+
+or write `.changeset/<any-name>.md` by hand:
+
+```md
+---
+"aerospace": patch
+---
+
+Windows keep their size when a monitor is unplugged.
+```
+
+The summary is one line in the release notes, written for Eli: what changed for him, not how. Use
+`minor` for a new feature or a change in behavior and `patch` for a fix; `major` is Eli's call.
+
+The `changeset check` workflow fails a PR that changes what ships (`changedFilePatterns` in
+`.changeset/config.json`: the sources, resources, docs and grammar the man pages and completions
+come from, the build scripts and `install.sh`) and adds no changeset. A PR that touches those
+files but changes nothing Eli would see adds an empty one with `bunx changeset --empty`.
+
+## The flow
+
+1. A PR adds `.changeset/*.md` and merges to `main`.
+2. With changesets on `main`, `version.yml` opens or updates the **"chore: version packages"** PR,
+   which bumps `package.json`, writes `CHANGELOG.md` and deletes the changesets.
+3. Merging the version PR leaves `main` with no changesets. The run for that merge tags
+   `v<version>` (skipped when the tag exists) and creates the GitHub Release `v<version>`, its
+   notes that version's `CHANGELOG.md` entry.
+4. The same run calls `release-artifacts.yml`, which builds the download on one `xcode-27` runner
+   (macOS 27, Apple silicon), uploads it and adds an **Install** section to the release notes.
+
+Version runs go one at a time, each push's in turn. Merge the version PR after the run for the
+latest push to `main` has updated it: a run only tags when `main` has no changesets.
+
+A release's download can be built again by hand (after setting the secrets, say), from `main`:
+`gh workflow run release-artifacts.yml -f tag=v<version>`. Uploads replace the release's files.
+
+## The download
+
+Each release has:
+
+- `aerospace-<version>-macos.dmg`: `AeroSpace.app`, beside an Applications link to drag it onto;
+- `aerospace-<version>-macos.dmg.sha256`, its SHA-256 (`shasum -a 256 -c` checks it).
+
+`AeroSpace.app` holds everything:
+
+- `Contents/MacOS/AeroSpace`, the app;
+- `Contents/Helpers/aerospace`, the CLI. It's inside the app so one signature and one notarization
+  ticket cover both, and the link `install.sh` makes follows the app through updates. It isn't in
+  `Contents/MacOS` because `aerospace` and `AeroSpace` are one name on a case-insensitive volume;
+- `Contents/Resources/man/man1/*.1`, the man pages, and `Contents/Resources/shell-completion/`
+  (`bash/aerospace`, `zsh/_aerospace`, `fish/aerospace.fish`);
+- `Contents/Resources/LICENSE.txt` and `Contents/Resources/legal/`, the licenses.
+
+It's built for Apple silicon only (`build-release.sh --arch arm64`), the app keeps upstream's
+bundle identifier `bobko.aerospace` and name, and its minimum macOS is upstream's (`versions.sh`),
+so it stays a drop-in replacement: the same app, the same `aerospace` command, the same config.
+
+`script/release-macos.sh` builds it: `build-release.sh` (which checks the binaries, their
+libraries and their commit) signed ad hoc, then the CLI, man pages, completions and licenses are
+put in the app and everything is signed again with the hardened runtime, inside out. Every check a
+download gets is then run on the mounted `.dmg`: the signature, arm64 alone, the files, the stapled
+ticket, and that the app's `Info.plist`, the app's own `--version` and the CLI's `--version`
+report the version being released and the commit.
+
+**Entitlements:** `resources/AeroSpace.entitlements` as upstream has it (no sandbox), and nothing
+for the hardened runtime: AeroSpace uses the Accessibility API, which is a permission, not an
+entitlement, and no JIT, DYLD variables, plug-ins or Apple Events. The processes it starts
+(`exec-and-forget`) aren't limited by it.
+
+## Signing
+
+Signing uses the standard's six secrets, by the same names, as secrets of the GitHub environment
+`signed-release` (Settings > Environments), not repository secrets:
+
+| Secret | What |
+| --- | --- |
+| `DEVELOPMENT_ID_CERTIFICATE_BASE64` | The Developer ID Application certificate and its private key, a .p12, base64 |
+| `DEVELOPMENT_ID_CERTIFICATE_PASSWORD` | The .p12's password |
+| `DEVELOPER_ID_APPLICATION_IDENTITY` | `Developer ID Application: <name> (<team ID>)` |
+| `APPLE_TEAM_ID` | The 10-character team ID |
+| `NOTARY_APPLE_ID` | The Apple ID notarytool signs in with |
+| `NOTARY_APP_SPECIFIC_PASSWORD` | An app-specific password for that Apple ID |
+
+The environment's deployment branch policy allows only `main`, and the `macos` job names it, so
+only a run on `main` gets the secrets. `version.yml` passes all six to the workflow it calls.
+
+- **All six set:** the app, the CLI and the `.dmg` are signed with the Developer ID and a secure
+  timestamp; the app and the `.dmg` are notarized and stapled. A rejected notarization fails the job.
+- **None set:** everything is signed ad hoc, still with the hardened runtime, and the `.dmg` isn't
+  signed. The release notes' Install section says in bold that it isn't notarized, and the job
+  summary and a warning annotation say it too.
+- **Some set:** the job fails and names the missing ones.
+
+**The Accessibility permission.** macOS keeps it for the app's designated requirement, which for a
+Developer ID build is its bundle identifier and team: every release signed with the same
+Developer ID keeps the permission across updates. The first install of the fork on each Mac needs
+it granted once, since upstream's builds are signed with a different, self-signed certificate. An
+ad hoc build's requirement is its own hash, so each ad hoc install asks again. `install.sh` says
+which of these applies.
+
+### Setting the secrets
+
+`script/bootstrap-release-secrets.sh` sets all six in eli0shin/AeroSpace's `signed-release`
+environment:
+
+```sh
+script/bootstrap-release-secrets.sh              # export the identity from your login keychain
+script/bootstrap-release-secrets.sh cert.p12     # or use a .p12 you exported
+```
+
+Without a .p12 it exports the Developer ID Application identity you pick from your keychains,
+with its private key (macOS asks you to allow the export). It asks for the team ID (defaulting to
+the certificate's), the Apple ID, and an app-specific password (account.apple.com > Sign-In and
+Security > App-Specific Passwords). It shows what it's about to set and asks first, makes the
+environment deployable from `main` only, and lists any same-named repository secrets to delete.
+Nothing is written to disk and no value goes on a command line. It's safe to run again.
+
+### Checking it without the secrets
+
+- `script/release-macos.sh` builds the release with no secrets, signed ad hoc, into
+  `.release/dist`, with every check the release job runs. It needs a clean working tree (as
+  `build-release.sh` does) and Ruby 3 for the man pages.
+- `script/release-signing-dry-run.sh` runs the Developer ID path with a throwaway self-signed
+  "Developer ID Application: AeroSpace dry run (DRYRUN0000)" certificate, up to notarization, and
+  checks every signature, timestamp and hardened runtime in the `.dmg`.
+
+What only a real run shows: the Developer ID chain on the runner, notarytool's credentials,
+notarization and stapling, and `spctl`'s verdict.
+
+## Installing and updating
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/eli0shin/AeroSpace/main/install.sh | bash
+```
+
+`install.sh`, at the repository root, works as Horde's does:
+
+1. On anything but macOS on Apple silicon it prints one line,
+   `aerospace: macOS on Apple silicon only; skipping install on <os>/<arch>.`, and exits 0 having
+   installed nothing. A shell under Rosetta still installs. On a Mac, every real error (a
+   download, the checksum, the signature) exits non-zero.
+2. Reads the latest release's tag from GitHub's `releases/latest`, with `gh`'s token when `gh` is
+   logged in, as Horde's does.
+3. Downloads `aerospace-<version>-macos.dmg` and its `.sha256` and checks the SHA-256; a mismatch
+   stops it before anything is mounted.
+4. Mounts the `.dmg` read-only and checks that its `AeroSpace.app` is `bobko.aerospace` at the
+   release's version, with the CLI inside, and validly signed (`codesign --verify --deep --strict`,
+   which covers the CLI). It doesn't run anything from the download.
+5. Swaps it in for `~/Applications/AeroSpace.app` (making `~/Applications` if needed): beside the
+   old app, then two renames, so a running AeroSpace keeps running. Then it checks the signature
+   again and registers the app with Launch Services. Nothing needs sudo.
+6. Links `~/.local/bin/aerospace` to the CLI in the app, and the man pages into
+   `~/.local/share/man/man1`, where `man` looks for a `~/.local/bin` on `PATH`, removing links to
+   pages an older version had. It says how to add `~/.local/bin` to `PATH` when it isn't there, and
+   when another `aerospace` comes first on `PATH`.
+7. Says to quit AeroSpace and `brew uninstall --cask aerospace` when Homebrew's upstream cask is
+   still installed, and leaves it. A copy of the fork in `/Applications` (dragged from the `.dmg`,
+   with the same signature) is removed; any other AeroSpace there is left, with a word to remove it.
+8. When the signature differs from the one it replaced (the first install of the fork, or an ad
+   hoc build), says to grant the Accessibility permission once, and how.
+9. Never quits or restarts a running AeroSpace: when one is running, it says it's still the
+   version it started with, and to quit it and open the new one.
+
+It's safe to run again: the same version already installed and validly signed is left alone (the
+links and the notes are redone). `AEROSPACE_APP_DIR`, `AEROSPACE_BIN_DIR` and `AEROSPACE_MAN_DIR`
+move the app and the links; `AEROSPACE_VERSION` installs a given version;
+`AEROSPACE_RELEASE_URL` and `AEROSPACE_DOWNLOAD_URL` point it at another server, `file://`
+included. `script/test-install.sh`, which `./test.sh` runs, tests it against releases it makes
+with stand-in apps.
+
+## Left for Eli
+
+1. Run `script/bootstrap-release-secrets.sh` once and pick the Developer ID Application identity
+   MacParakeet and Horde sign with; it's in the personal Mac's login keychain. Make an
+   app-specific password for AeroSpace when it asks.
+2. Merge the version PR. The release's artifacts job builds, notarizes and uploads the `.dmg`; its
+   summary says whether it was notarized. A release made before the secrets were set can be redone
+   with `gh workflow run release-artifacts.yml -f tag=v<version>`.
+3. On each Mac: quit AeroSpace, `brew uninstall --cask aerospace`, run `install.sh`, open
+   `~/Applications/AeroSpace.app` and grant it the Accessibility permission once.
+
+## Repository settings
+
+`changesets/action` opens the version PR with `GITHUB_TOKEN`, so Settings > Actions > General >
+Workflow permissions must have **Allow GitHub Actions to create and approve pull requests** on.
+Each job declares the token permissions it needs, so the default workflow permissions stay
+read-only.

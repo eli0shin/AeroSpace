@@ -3,6 +3,15 @@ cd "$(dirname "$0")/.."
 source ./script/setup.sh
 source ./versions.sh
 
+archs=() # The architectures build-release.sh was given (--arch), arm64 and x86_64 by default
+while test $# -gt 0; do
+    case $1 in
+        --arch) archs+=("$2"); shift 2;;
+        *) echo "Unknown arg $1" > /dev/stderr; exit 1;;
+    esac
+done
+if test ${#archs[@]} = 0; then archs=(x86_64 arm64); fi
+
 expected_layout=$(cat <<EOF
 .release/AeroSpace.app
 .release/AeroSpace.app/Contents
@@ -32,11 +41,8 @@ check-equals() {
 
 check-equals ".release/AeroSpace.app layout" "$expected_layout" "$(find .release/AeroSpace.app)"
 
-check-universal-binary() {
-    if ! file "$1" | grep --fixed-string -q "Mach-O universal binary with 2 architectures: [x86_64:Mach-O 64-bit executable x86_64] [arm64"; then
-        echo "$1 is not a universal binary"
-        exit 1
-    fi
+check-archs() {
+    check-equals "$1 architectures" "$(printf '%s\n' "${archs[@]}" | sort)" "$(lipo -archs "$1" | tr ' ' '\n' | sort)"
 }
 
 check-contains-hash() {
@@ -55,13 +61,13 @@ check-no-rpath-dylibs() {
 }
 
 check-rpaths() {
-    for arch in x86_64 arm64; do
+    for arch in "${archs[@]}"; do
         check-equals "$1 ($arch) rpaths" "$2" "$(xcrun objdump --macho --rpaths --no-leading-headers --arch "$arch" "$1")"
     done
 }
 
 check-dylibs() {
-    for arch in x86_64 arm64; do
+    for arch in "${archs[@]}"; do
         check-equals "$1 ($arch) dylibs" "$2" "$(xcrun objdump --macho --dylibs-used --no-leading-headers --arch "$arch" "$1" |
             sed -E 's/ \(compatibility version [^)]*, weak\)$/ (weak)/; s/ \(compatibility version [^)]*\)$//' |
             # Allow anything from /usr/lib/swift. Different Xcode versions link slightly different dylibs
@@ -72,7 +78,7 @@ check-dylibs() {
 }
 
 check-deployment-target() {
-    for arch in x86_64 arm64; do
+    for arch in "${archs[@]}"; do
         check-equals "$1 ($arch) deployment target" "$MACOS_MIN_DEPLOYMENT_TARGET.0" \
             "$(xcrun vtool -arch "$arch" -show-build "$1" | awk '$1 == "minos" { print $2 }')"
     done
@@ -123,8 +129,8 @@ EOF
 )
 check-dylibs .release/aerospace "$expected_cli_dylibs"
 
-check-universal-binary .release/AeroSpace.app/Contents/MacOS/AeroSpace
-check-universal-binary .release/aerospace
+check-archs .release/AeroSpace.app/Contents/MacOS/AeroSpace
+check-archs .release/aerospace
 
 check-deployment-target .release/AeroSpace.app/Contents/MacOS/AeroSpace
 check-deployment-target .release/aerospace

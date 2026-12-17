@@ -1,0 +1,35 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
+  "changelog": ["@changesets/changelog-github", { "repo": "eli0shin/AeroSpace" }],
+  "commit": false,
+  "fixed": [],
+  "linked": [],
+  "access": "restricted",
+  "baseBranch": "main",
+  "changedFilePatterns": [
+    "Package.swift",
+    "Package.resolved",
+    ".swift-version",
+    "versions.sh",
+    "Sources/**",
+    "resources/**",
+    "xcode/project.yml",
+    "docs/**",
+    "grammar/**",
+    "legal/**",
+    "LICENSE.txt",
+    "build-release.sh",
+    "build-docs.sh",
+    "build-shell-completion.sh",
+    "script/build-release-app.sh",
+    "script/build-release-cli.sh",
+    "script/release-macos.sh",
+    "install.sh"
+  ],
+  "updateInternalDependencies": "patch",
+  "ignore": [],
+  "privatePackages": {
+    "version": true,
+    "tag": true
+  }
+}

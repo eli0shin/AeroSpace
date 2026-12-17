@@ -4,17 +4,20 @@ source ./script/setup.sh
 
 build_info_file='' # mandatory
 codesign_identity="aerospace-codesign-certificate"
+arch_args=()
 while test $# -gt 0; do
     case $1 in
         --build-info-file) build_info_file="$2"; shift 2;;
         --codesign-identity) codesign_identity="$2"; shift 2;;
+        --arch) arch_args+=(--arch "$2"); shift 2;;
         *) echo "Unknown arg $1" > /dev/stderr; exit 1;;
     esac
 done
 
 if test -z "$build_info_file"; then echo "--build-info-file is mandatory" > /dev/stderr; exit 1; fi
 
-swift_build_cli=(build -c release --arch arm64 --arch x86_64 --product aerospace)
+if test ${#arch_args[@]} = 0; then arch_args=(--arch arm64 --arch x86_64); fi
+swift_build_cli=(build -c release "${arch_args[@]}" --product aerospace)
 swift "${swift_build_cli[@]}" \
     -Xlinker -sectcreate \
     -Xlinker __TEXT \

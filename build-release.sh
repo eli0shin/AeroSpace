@@ -4,10 +4,12 @@ source ./script/setup.sh
 
 build_version="0.0.0-SNAPSHOT"
 codesign_identity="aerospace-codesign-certificate"
+arch_args=() # Universal (arm64 and x86_64) unless --arch is given
 while test $# -gt 0; do
     case $1 in
         --build-version) build_version="$2"; shift 2;;
         --codesign-identity) codesign_identity="$2"; shift 2;;
+        --arch) arch_args+=(--arch "$2"); shift 2;;
         *) echo "Unknown option $1" > /dev/stderr; exit 1 ;;
     esac
 done
@@ -42,13 +44,15 @@ echo "$cli_log"
 
 ./script/build-release-cli.sh \
     --build-info-file "$build_info_file" \
-    --codesign-identity "$codesign_identity" > "$cli_log" 2>&1 &
+    --codesign-identity "$codesign_identity" \
+    "${arch_args[@]}" > "$cli_log" 2>&1 &
 build_cli_pid=$!
 
 ./script/build-release-app.sh \
     --build-info-file "$build_info_file" \
     --build-version "$build_version" \
-    --codesign-identity "$codesign_identity" > "$app_log" 2>&1 &
+    --codesign-identity "$codesign_identity" \
+    "${arch_args[@]}" > "$app_log" 2>&1 &
 build_app_pid=$!
 
 trap 'kill -- -$build_cli_pid -$build_app_pid 2> /dev/null' EXIT
@@ -62,7 +66,7 @@ set +m
 ### VALIDATE ###
 ################
 
-./script/validate-release-binaries.sh
+./script/validate-release-binaries.sh "${arch_args[@]}"
 
 ############
 ### PACK ###

@@ -1,0 +1,65 @@
+name: version
+
+# With changesets on main: opens or updates the "chore: version packages" PR. Without (the version
+# PR just merged): tags v<version>, creates its GitHub Release and builds its download.
+# dev-docs/release.md.
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# One run at a time, each push's in turn, so two pushes can't race on the version branch or a tag.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2.2.0
+      - name: install
+        run: bun install --frozen-lockfile
+      - name: version PR or release
+        id: changesets
+        uses: changesets/action@v2.1.2
+        with:
+          version-script: bunx changeset version
+          publish-script: bunx changeset git-tag
+          pr-title: "chore: version packages"
+          commit-message: "chore: version packages"
+          create-github-releases: true
+      - name: release tag
+        id: release
+        if: steps.changesets.outputs.published == 'true'
+        run: echo "tag=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+
+  # A tag GITHUB_TOKEN pushes starts no workflow, so the release's download is built from here.
+  artifacts:
+    needs: version
+    if: needs.version.outputs.published == 'true'
+    uses: ./.github/workflows/release-artifacts.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+    secrets:
+      DEVELOPMENT_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_BASE64 }}
+      DEVELOPMENT_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_PASSWORD }}
+      DEVELOPER_ID_APPLICATION_IDENTITY: ${{ secrets.DEVELOPER_ID_APPLICATION_IDENTITY }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+      NOTARY_APP_SPECIFIC_PASSWORD: ${{ secrets.NOTARY_APP_SPECIFIC_PASSWORD }}
+    permissions:
+      contents: write

@@ -174,6 +174,7 @@ final class Updates {
                 return failure.offline
             case .success(let latest):
                 wasOffline = false
+                failure = nil // A check that worked replaces what an earlier one couldn't do
                 let decision: String = switch true {
                     case latest.version <= current: "up to date"
                     case ready.map({ $0 >= latest.version }) == true: "downloaded already"

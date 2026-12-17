@@ -218,6 +218,17 @@ struct UpdatesTest {
         TrayMenuModel.shared.updateNotice = nil
     }
 
+    @Test func aCheckThatWorksClearsAnEarlierFailure() async {
+        let source = FakeSource(latest: offline)
+        let updates = Updates(source: source, whyNot: "", current: v("1.0.0"))
+        #expect(await updates.prepareRestart() == .failed("no network"))
+        #expect(updates.notice == UpdateNotice(text: "Can't update: no network", canRestart: false))
+        await source.set(latest: latest("1.0.0"))
+        _ = await updates.checkInBackground(source, v("1.0.0"))
+        #expect(updates.notice == nil)
+        TrayMenuModel.shared.updateNotice = nil
+    }
+
     @Test func theUpdateCommandParses() {
         testParseSingleCommandSucc("update", UpdateCmdArgs(rawArgs: []))
         #expect(parseCommand("update now").errorOrNil != nil)

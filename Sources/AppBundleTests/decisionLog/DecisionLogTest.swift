@@ -268,6 +268,50 @@ struct DecisionLogTest {
         assertFalse(left.contains(oldest.lastPathComponent))
     }
 
+    @Test func testTimedOutFocusedWindowReadIsRecordedWithWhetherTheLastReportIsKept() async throws {
+        let windowA = TestWindow.new(id: 1001, parent: Workspace.get(byName: "a").rootTilingContainer)
+        try await focusNatively(windowA)
+        clearEntries()
+
+        TestApp.shared.focusedWindowReadTimesOut = true
+        try await syncFocusFromMacOs(.cancellable)
+        appForTests = TestApp.another
+        TestApp.another.focusedWindowReadTimesOut = true
+        try await syncFocusFromMacOs(.cancellable)
+
+        assertEquals(entries(kind: "native-focus").map { $0["decision"] }, [
+            "ignored: the app didn't answer in time. Keeping the last reported window, which is this app's",
+            "ignored: the app didn't answer in time. Forgetting the last reported window, which is another app's",
+        ])
+    }
+
+    @Test func testAnswerOfCanceledSessionIsRecordedAsDropped() async throws {
+        let windowA = TestWindow.new(id: 1001, parent: Workspace.get(byName: "a").rootTilingContainer)
+        let windowB = TestWindow.new(id: 1002, parent: Workspace.get(byName: "b").rootTilingContainer)
+        try await focusNatively(windowA)
+        TestApp.shared.focusedWindow = windowB
+        TestApp.shared.holdsFocusedWindowReads = true
+        clearEntries()
+
+        let session = Task.startUnstructured { @MainActor in try await syncFocusFromMacOs(.cancellable) }
+        while TestApp.shared.heldFocusedWindowReadsCount == 0 { await Task.yield() }
+        session.cancel()
+        TestApp.shared.releaseHeldFocusedWindowReads()
+        _ = await session.result
+
+        let report = try #require(entries(kind: "native-focus").singleOrNil())
+        assertEquals(report["macosFocusedWindow"]?["id"], 1002)
+        assertTrue(report["decision"]?.stringOrNil?.hasPrefix("dropped: the session was canceled") == true)
+        assertEquals(globalFocus.windowOrNil, windowA)
+    }
+
+    private func focusNatively(_ window: TestWindow) async throws {
+        assertTrue(window.focusWindow())
+        appForTests = TestApp.shared
+        TestApp.shared.focusedWindow = window
+        try await syncFocusFromMacOs(.cancellable)
+    }
+
     private func clearEntries() { decisionLogEntriesForTests.withLock { $0 = [] } }
 
     private func entries(kind: String) -> [DecisionLogEntry] {

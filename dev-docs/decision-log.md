@@ -70,6 +70,17 @@ Windows are written as `{"id": <window id>, "app": "<bundle id, or app name>"}`.
 | `session`                   | A refresh session ended: `type`, `ms` (how long it took), `outcome` (`ok`, `cancelled`), and for heavy sessions `triggers` and `waitedMs` (see Sessions)                                                                                                                                         |
 | `entries-dropped`           | The writer fell behind and dropped `count` entries                                                                                                                                                                                                                                              |
 
+## What AeroSpace did with macOS's focused window
+
+The `decision` of a `native-focus` entry:
+
+| `decision` starts with                  | Meaning                                                                                                                                                                                                                         |
+|-----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `adopting`                              | macOS reports a different window than last time, so AeroSpace focused it (the `focus` entry after it)                                                                                                                           |
+| `ignored: the app didn't answer in time` | The frontmost app's focused window couldn't be read within the 1 s limit. AeroSpace keeps the last reported window if it is this app's, so that the next report of it isn't taken as a change, and forgets it if it is another app's |
+| `dropped: the session was canceled`     | A command canceled the session while the app answered. The answer can be older than that command, so AeroSpace doesn't use it                                                                                                  |
+| `ignored: same window as the last report`, `ignored: no focused window`, `ignored: popup window`, `not adopted` | As named                                                                                                                |
+
 ## Sessions
 
 All of AeroSpace's work happens in refresh sessions.

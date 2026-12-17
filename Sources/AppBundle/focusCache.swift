@@ -4,9 +4,38 @@ import Common
 
 /// Every session starts with it
 @MainActor func syncFocusFromMacOs(_ cm: CancellationMode) async throws {
-    let nativeFocused = try await getNativeFocusedWindow(cm).valueOrNil()
-    if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, cm) }
-    updateFocusCache(nativeFocused)
+    let app = try await nativeFocusedApp
+    let nativeFocused = try await app?.getFocusedWindow(cm) ?? .res(nil)
+    // The AX call can't be interrupted, so a canceled session still gets the answer. It can be older than the session
+    // that canceled this one. Applying it would undo that session
+    if cm == .cancellable && Task.isCancelled {
+        recordNativeFocusReport(
+            nativeFocused.valueOrNil(),
+            decision: "dropped: the session was canceled while the app answered, so the answer may be older than the session that canceled it",
+        )
+        throw CancellationError()
+    }
+    switch nativeFocused {
+        case .res(let nativeFocused):
+            if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, cm) }
+            updateFocusCache(nativeFocused)
+        case .timeout:
+            // Unknown isn't "no focused window": the app's focused window may still be the last reported one.
+            // But if another app is frontmost, the last reported window has lost the focus.
+            // Forget it, so that a report of it focused again counts as a change
+            if let lastKnown = lastKnownNativeFocusedWindowId, Window.get(byId: lastKnown)?.app.pid != app?.pid {
+                recordNativeFocusReport(
+                    nil,
+                    decision: "ignored: the app didn't answer in time. Forgetting the last reported window, which is another app's",
+                )
+                lastKnownNativeFocusedWindowId = nil
+            } else {
+                recordNativeFocusReport(
+                    nil,
+                    decision: "ignored: the app didn't answer in time. Keeping the last reported window, which is this app's",
+                )
+            }
+    }
 }
 
 /// The data should flow (from nativeFocused to focused) and
@@ -25,14 +54,14 @@ import Common
                 recordNativeFocusReport(nativeFocused, decision: "not adopted: AeroSpace couldn't focus the window")
             }
         } else {
-            recordNativeFocusReport(nil, decision: "ignored: no focused window (or the app didn't answer)")
+            recordNativeFocusReport(nil, decision: "ignored: no focused window")
         }
         lastKnownNativeFocusedWindowId = nativeFocused?.windowId
     } else if nativeFocused?.windowId != globalFocus.windowOrNil?.windowId {
         recordNativeFocusReport(
             nativeFocused,
             decision: nativeFocused == nil
-                ? "ignored: no focused window (or the app didn't answer)"
+                ? "ignored: no focused window"
                 : "ignored: same window as the last report",
         )
     } else {

@@ -16,6 +16,8 @@ fail() {
     echo "FAIL: $*" >&2
     exit 1
 }
+# The completion test runs fish, Eli's shell; CI installs it.
+fish=$(command -v fish) || fail 'needs fish (brew install fish)'
 
 # A stand-in AeroSpace.app: real Mach-O binaries, so codesign seals them as nested code.
 # requirement: a designated requirement (a stable signature, as a Developer ID's), or "" for
@@ -23,12 +25,17 @@ fail() {
 fake_app() {
     local dir=$1 version=$2 requirement=$3
     local app=$dir/AeroSpace.app
-    mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources/man/man1"
+    local completions=$app/Contents/Resources/shell-completion
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources/man/man1" \
+        "$completions/fish" "$completions/zsh" "$completions/bash"
     cp /usr/bin/true "$app/Contents/MacOS/AeroSpace"
     cp /bin/echo "$app/Contents/Helpers/aerospace"
     codesign --remove-signature "$app/Contents/MacOS/AeroSpace" "$app/Contents/Helpers/aerospace"
     echo "page" > "$app/Contents/Resources/man/man1/aerospace.1"
     echo "page" > "$app/Contents/Resources/man/man1/aerospace-focus.1"
+    echo "complete -c aerospace -f -a install-test-completion-$version" > "$completions/fish/aerospace.fish"
+    echo "#compdef aerospace" > "$completions/zsh/_aerospace"
+    echo "complete -W install-test-completion aerospace" > "$completions/bash/aerospace"
     cat > "$app/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -104,7 +111,16 @@ run() {
     echo "ok: $name"
 }
 
-it_installs_the_latest_release_and_links_the_cli_and_man_pages() {
+# completes <root> <version>: fish, as on Eli's Macs with ~/.local/bin on PATH and no config of
+# its own, completes `aerospace ` with the stand-in completion of <version>.
+completes() {
+    local root=$1 version=$2 got
+    got=$(cd "$root" && env -i HOME="$root/home" PATH="$root/home/.local/bin:/usr/bin:/bin" "$fish" -c 'complete -C "aerospace "') ||
+        fail "fish failed: $got"
+    [[ $got == "install-test-completion-$version" ]] || fail "fish completed \`aerospace \` with: $got"
+}
+
+it_installs_the_latest_release_and_links_the_cli_man_pages_and_completions() {
     local root=$work/latest release
     release=$(make_release 9.9.9 "$same")
     install "$root" "$release" || fail "install failed: $(cat "$root/out")"
@@ -113,6 +129,14 @@ it_installs_the_latest_release_and_links_the_cli_and_man_pages() {
     [[ $(readlink "$root/home/.local/bin/aerospace") == "$app/Contents/Helpers/aerospace" ]] || fail 'no CLI link'
     [[ $(readlink "$root/home/.local/share/man/man1/aerospace-focus.1") == "$app/Contents/Resources/man/man1/aerospace-focus.1" ]] ||
         fail 'no man page link'
+    local completions=$app/Contents/Resources/shell-completion data=$root/home/.local/share
+    [[ $(readlink "$data/fish/vendor_completions.d/aerospace.fish") == "$completions/fish/aerospace.fish" ]] ||
+        fail 'no fish completion link'
+    [[ $(readlink "$data/bash-completion/completions/aerospace") == "$completions/bash/aerospace" ]] ||
+        fail 'no bash completion link'
+    [[ $(readlink "$data/zsh/site-functions/_aerospace") == "$completions/zsh/_aerospace" ]] ||
+        fail 'no zsh completion link'
+    completes "$root" 9.9.9
     said "$root" "Installed AeroSpace 9.9.9 at $app." 'first install'
     said "$root" 'grant it once' 'first install'
     said "$root" "$root/home/.local/bin is not on PATH" 'first install'
@@ -123,6 +147,7 @@ it_installs_the_latest_release_and_links_the_cli_and_man_pages() {
     said "$root" "AeroSpace 9.9.9 is already installed at $app." 'second run'
     not_said "$root" 'Downloading' 'second run'
     not_said "$root" 'grant it once' 'second run'
+    completes "$root" 9.9.9
 }
 
 it_updates_an_older_install_and_keeps_the_permission_of_the_same_signature() {
@@ -141,6 +166,31 @@ it_updates_an_older_install_and_keeps_the_permission_of_the_same_signature() {
     [[ ! -L $root/home/.local/share/man/man1/aerospace-gone.1 ]] || fail "kept the old version's page"
     [[ $(cat "$root/home/.local/share/man/man1/aerospace-mine.1") == mine ]] || fail "touched a file it didn't link"
     not_said "$root" 'grant it once' 'same signature'
+}
+
+it_keeps_the_completions_linked_through_an_update_and_leaves_files_of_elis_own() {
+    local root=$work/completions
+    local data=$root/home/.local/share completions=$root/home/Applications/AeroSpace.app/Contents/Resources/shell-completion
+    install "$root" "$(make_release 9.9.8 "$same")" || fail "install of 9.9.8 failed: $(cat "$root/out")"
+    completes "$root" 9.9.8
+    install "$root" "$(make_release 9.9.9 "$same")" || fail "update failed: $(cat "$root/out")"
+    completes "$root" 9.9.9
+
+    # A version without the zsh completion, and a bash completion of Eli's own.
+    local release=$work/completions-release stage=$work/completions-release/stage
+    mkdir -p "$stage"
+    fake_app "$stage" 9.9.10 "$same"
+    rm "$stage/AeroSpace.app/Contents/Resources/shell-completion/zsh/_aerospace"
+    codesign --force --sign - -r="$same" "$stage/AeroSpace.app" 2> /dev/null
+    make_dmg "$stage" "$release" 9.9.10
+    rm "$data/bash-completion/completions/aerospace"
+    echo mine > "$data/bash-completion/completions/aerospace"
+    install "$root" "$release" || fail "update to 9.9.10 failed: $(cat "$root/out")"
+    completes "$root" 9.9.10
+    [[ ! -L $data/zsh/site-functions/_aerospace ]] || fail "kept the link to the zsh completion 9.9.10 hasn't"
+    [[ $(cat "$data/bash-completion/completions/aerospace") == mine ]] || fail "replaced Eli's bash completion"
+    [[ $(readlink "$data/fish/vendor_completions.d/aerospace.fish") == "$completions/fish/aerospace.fish" ]] ||
+        fail 'no fish completion link'
 }
 
 it_says_to_grant_the_permission_when_the_signature_changes() {
@@ -286,8 +336,9 @@ it_installs_a_given_version() {
     [[ $(app_version "$root/home/Applications/AeroSpace.app") == 9.9.9 ]] || fail 'not 9.9.9'
 }
 
-run it_installs_the_latest_release_and_links_the_cli_and_man_pages
+run it_installs_the_latest_release_and_links_the_cli_man_pages_and_completions
 run it_updates_an_older_install_and_keeps_the_permission_of_the_same_signature
+run it_keeps_the_completions_linked_through_an_update_and_leaves_files_of_elis_own
 run it_says_to_grant_the_permission_when_the_signature_changes
 run it_says_an_ad_hoc_build_needs_the_permission_after_every_install
 run it_installs_nothing_from_a_download_that_fails_its_checksum

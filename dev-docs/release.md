@@ -183,8 +183,12 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/AeroSpace/main/install.sh 
    again and registers the app with Launch Services. Nothing needs sudo.
 6. Links `~/.local/bin/aerospace` to the CLI in the app, and the man pages into
    `~/.local/share/man/man1`, where `man` looks for a `~/.local/bin` on `PATH`, removing links to
-   pages an older version had. It says how to add `~/.local/bin` to `PATH` when it isn't there, and
-   when another `aerospace` comes first on `PATH`.
+   pages an older version had. It links the shell completions in the app into
+   `~/.local/share/fish/vendor_completions.d`, `~/.local/share/bash-completion/completions` and
+   `~/.local/share/zsh/site-functions` (under `XDG_DATA_HOME` when it's set): fish and
+   bash-completion look there with no setup, zsh only with that folder on `fpath`. A file of Eli's
+   own at any of these links is left alone. It says how to add `~/.local/bin` to `PATH` when it
+   isn't there, and when another `aerospace` comes first on `PATH`.
 7. Says to quit AeroSpace and `brew uninstall --cask aerospace` when Homebrew's upstream cask is
    still installed, and leaves it. A copy of the fork in `/Applications` (dragged from the `.dmg`,
    with the same signature) is removed; any other AeroSpace there is left, with a word to remove it.
@@ -194,8 +198,8 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/AeroSpace/main/install.sh 
    version it started with, and to quit it and open the new one.
 
 It's safe to run again: the same version already installed and validly signed is left alone (the
-links and the notes are redone). `AEROSPACE_APP_DIR`, `AEROSPACE_BIN_DIR` and `AEROSPACE_MAN_DIR`
-move the app and the links; `AEROSPACE_VERSION` installs a given version;
+links and the notes are redone). `AEROSPACE_APP_DIR`, `AEROSPACE_BIN_DIR`, `AEROSPACE_MAN_DIR` and
+`AEROSPACE_DATA_DIR` (the completions' `~/.local/share`) move the app and the links; `AEROSPACE_VERSION` installs a given version;
 `AEROSPACE_RELEASE_URL` and `AEROSPACE_DOWNLOAD_URL` point it at another server, `file://`
 included. `script/test-install.sh`, which `./test.sh` runs, tests it against releases it makes
 with stand-in apps.

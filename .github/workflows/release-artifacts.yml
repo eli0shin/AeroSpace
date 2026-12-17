@@ -56,8 +56,8 @@ jobs:
 
   macos:
     needs: check
-    # macOS 27 on Apple silicon, as ci.yml
-    runs-on: xcode-27
+    # Apple silicon, with the image's default Xcode, as ci.yml
+    runs-on: macos-latest
     environment: signed-release
     timeout-minutes: 120
     permissions:
@@ -74,6 +74,7 @@ jobs:
       - name: toolchain
         run: |
           sw_vers
+          xcodebuild -version
           brew install bash fish # script/setup.sh needs bash 5; build-shell-completion.sh checks the fish completions
           HOMEBREW_DISABLE_LOAD_FORMULA=1 brew update # Needed for swiftly
           brew install swiftly

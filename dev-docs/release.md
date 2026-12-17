@@ -54,8 +54,9 @@ files but changes nothing Eli would see adds an empty one with `bunx changeset -
 3. Merging the version PR leaves `main` with no changesets. The run for that merge tags
    `v<version>` (skipped when the tag exists) and creates the GitHub Release `v<version>`, its
    notes that version's `CHANGELOG.md` entry.
-4. The same run calls `release-artifacts.yml`, which builds the download on one `xcode-27` runner
-   (macOS 27, Apple silicon), uploads it and adds an **Install** section to the release notes.
+4. The same run calls `release-artifacts.yml`, which builds the download on one `macos-latest`
+   runner (Apple silicon, the image's default Xcode), uploads it and adds an **Install** section to
+   the release notes.
 
 Version runs go one at a time, each push's in turn. Merge the version PR after the run for the
 latest push to `main` has updated it: a run only tags when `main` has no changesets.

@@ -9,21 +9,27 @@ enum GlobalObserver {
             return
         }
         let notifName = notification.name.rawValue
+        let trigger = notificationApp(notification)
         Task.startUnstructured { @MainActor in
             if !TrayMenuModel.shared.isEnabled { return }
             if notifName == NSWorkspace.didActivateApplicationNotification.rawValue {
-                scheduleCancellableCompleteRefreshSession(.globalObserver(notifName), optimisticallyPreLayoutWorkspaces: true)
+                scheduleCancellableCompleteRefreshSession(.globalObserver(notifName), trigger: trigger, optimisticallyPreLayoutWorkspaces: true)
             } else {
-                scheduleCancellableCompleteRefreshSession(.globalObserver(notifName))
+                scheduleCancellableCompleteRefreshSession(.globalObserver(notifName), trigger: trigger)
             }
         }
     }
 
+    private static func notificationApp(_ notification: Notification) -> String? {
+        (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.idForDebug
+    }
+
     private static func onHideApp(_ notification: Notification) {
         let notifName = notification.name.rawValue
+        let trigger = notificationApp(notification)
         Task.startUnstructured { @MainActor in
             guard let token: RunSessionGuard = .isServerEnabled else { return }
-            try await runLightSession(.globalObserver(notifName), token) {
+            try await runLightSession(.globalObserver(notifName), trigger: trigger, token) {
                 if config.automaticallyUnhideMacosHiddenApps {
                     if let w = prevFocus?.windowOrNil,
                        w.macAppUnsafe.nsApp.isHidden,

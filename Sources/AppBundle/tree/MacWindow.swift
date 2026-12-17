@@ -39,7 +39,13 @@ final class MacWindow: Window {
             window: nil,
             .cancellable,
         )
-        guard let data = data.valueOrNilIfTimeout else { return nil }
+        guard let data = data.valueOrNilIfTimeout else {
+            recordDecision("window-not-registered", [
+                "window": decisionLogWindowValue(windowId, macApp),
+                "reason": "the app didn't answer in time while AeroSpace was classifying the window; retried on a later refresh",
+            ])
+            return nil
+        }
 
         // atomic synchronous section
         if let existing = allWindowsMap[windowId] { return existing }
@@ -49,7 +55,23 @@ final class MacWindow: Window {
 
         try await debugWindowsIfRecording(window, .cancellable)
         // A window restored after an AeroSpace restart isn't new: on-window-detected already ran for it
-        if restored == nil, try await !restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window) {
+        let isRestoredFromClosedWindowsCache = restored == nil
+            ? try await restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window)
+            : false
+        recordDecision("window-registered", [
+            "window": window.decisionLogValue,
+            "workspace": .string(window.decisionLogPlacement),
+            "reason": .string(
+                restored != nil
+                    ? "restored after an AeroSpace restart: the workspace it was on before"
+                    : isRestoredFromClosedWindowsCache
+                    ? "the window was closed recently: AeroSpace restored the layout from before it closed"
+                    : isStartup
+                    ? "startup: the visible workspace of the monitor the window is on"
+                    : "new window: the focused workspace",
+            ),
+        ])
+        if restored == nil && !isRestoredFromClosedWindowsCache {
             await runOnWindowDetected(ifConventional: window)
         }
         return window
@@ -94,10 +116,15 @@ final class MacWindow: Window {
     // skipClosedWindowsCache is an optimization when it's definitely not necessary to cache closed window.
     //                        If you are unsure, it's better to pass `false`
     @MainActor
-    func garbageCollect(skipClosedWindowsCache: Bool) {
+    func garbageCollect(skipClosedWindowsCache: Bool, fileId: MyFileId = #myFileId) {
         if MacWindow.allWindowsMap.removeValue(forKey: windowId) == nil {
             return
         }
+        recordDecision("window-dropped", [
+            "window": decisionLogValue,
+            "workspace": .string(decisionLogPlacement),
+            "appTerminated": .bool(macApp.nsApp.isTerminated),
+        ], at: fileId)
         if !skipClosedWindowsCache { cacheClosedWindowIfNeeded() }
         let parent = unbindFromParent().parent
         let deadWindowWorkspace = parent.nodeWorkspace

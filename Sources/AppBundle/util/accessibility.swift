@@ -397,7 +397,10 @@ extension AXUIElement: AxUiElementMock {
         let state = signposter.beginInterval(#function, "attr: \(attr.key) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
         defer { signposter.endInterval(#function, state) }
         var raw: AnyObject?
-        return switch unsafe AXUIElementCopyAttributeValue(self, attr.key as CFString, &raw) {
+        let start = ContinuousClock.now
+        let error = unsafe AXUIElementCopyAttributeValue(self, attr.key as CFString, &raw)
+        recordAxCallIfSlow("get \(attr.key)", since: start, error)
+        return switch error {
             case .success: .res(raw.flatMap(attr.getter))
             case let error: .init(error)
         }
@@ -409,7 +412,9 @@ extension AXUIElement: AxUiElementMock {
         let state = signposter.beginInterval(#function, "attrs: \(keys) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
         defer { signposter.endInterval(#function, state) }
         var raw: CFArray?
+        let start = ContinuousClock.now
         let error = unsafe AXUIElementCopyMultipleAttributeValues(self, keys as CFArray, stopOnError ? .stopOnError : [], &raw)
+        recordAxCallIfSlow("get \(keys.map { $0 as String }.joined(separator: ","))", since: start, error)
         let values: [AnyObject] = error == .success ? raw as [AnyObject]? ?? [] : []
         let axValueTypeId = AXValueGetTypeID()
         let nullType = CFNullGetTypeID()
@@ -435,14 +440,20 @@ extension AXUIElement: AxUiElementMock {
         let state = signposter.beginInterval(#function, "attr: \(attr.key) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
         defer { signposter.endInterval(#function, state) }
         guard let value = attr.setter(value) else { return false }
-        return AXUIElementSetAttributeValue(self, attr.key as CFString, value) == .success
+        let start = ContinuousClock.now
+        let error = AXUIElementSetAttributeValue(self, attr.key as CFString, value)
+        recordAxCallIfSlow("set \(attr.key)", since: start, error)
+        return error == .success
     }
 
     func containingNativeWindowId() -> ResOrTimeout<CGWindowID?> {
         let state = signposter.beginInterval(#function, "axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
         defer { signposter.endInterval(#function, state) }
         var cgWindowId = CGWindowID()
-        return switch unsafe _AXUIElementGetWindow(self, &cgWindowId) {
+        let start = ContinuousClock.now
+        let error = unsafe _AXUIElementGetWindow(self, &cgWindowId)
+        recordAxCallIfSlow("_AXUIElementGetWindow", since: start, error)
+        return switch error {
             case .success: .res(cgWindowId != kCGNullWindowID ? cgWindowId : nil)
             case let error: .init(error)
         }

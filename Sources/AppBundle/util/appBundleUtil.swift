@@ -26,6 +26,8 @@ func initTerminationHandler() {
 private struct AppServerTerminationHandler: TerminationHandler {
     @MainActor
     func beforeTermination() {
+        recordDecision("stop", ["reason": "AeroSpace is quitting (or crashing, see aerospace-runtime-error.txt)"])
+        defer { flushDecisionLog() }
         // Make all windows fullscreen before Quit
         for window in MacWindow.allWindowsMap.values {
             // makeAllWindowsVisibleAndRestoreSize may be invoked when something went wrong (e.g. some windows are unbound)

@@ -7,8 +7,10 @@ private var activeRefreshTask: Task<(), any Error>? = nil
 @MainActor
 func scheduleCancellableCompleteRefreshSession(
     _ event: RefreshSessionEvent,
+    trigger: String? = nil,
     optimisticallyPreLayoutWorkspaces: Bool = false,
 ) {
+    noteHeavySessionScheduled(decisionLogCause(event, trigger))
     activeRefreshTask?.cancel()
     let prev = activeRefreshTask
     activeRefreshTask = Task.startUnstructured { @MainActor in
@@ -16,6 +18,8 @@ func scheduleCancellableCompleteRefreshSession(
         try checkCancellation(.cancellable)
         await runHeavyCompleteRefreshSession(
             event,
+            trigger: trigger,
+            triggers: takePendingHeavySessionCauses(),
             assumeCancellable: true,
             optimisticallyPreLayoutWorkspaces: optimisticallyPreLayoutWorkspaces,
         )
@@ -25,6 +29,8 @@ func scheduleCancellableCompleteRefreshSession(
 @MainActor
 func runHeavyCompleteRefreshSession(
     _ event: RefreshSessionEvent,
+    trigger: String? = nil,
+    triggers: PendingHeavySessionCauses? = nil,
     assumeCancellable: Bool,
     layoutWorkspaces shouldLayoutWorkspaces: Bool = true,
     optimisticallyPreLayoutWorkspaces: Bool = false,
@@ -33,22 +39,24 @@ func runHeavyCompleteRefreshSession(
     defer { signposter.endInterval(#function, state) }
     if !TrayMenuModel.shared.isEnabled { return }
     let res = await Result {
-        try await $refreshSessionEvent.withValue(event) {
-            let nativeFocused = try await getNativeFocusedWindow(.cancellable)
-            if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, .cancellable) }
-            updateFocusCache(nativeFocused)
+        try await withDecisionLogSession(.heavy, event, trigger: trigger, triggers: triggers) {
+            try await $refreshSessionEvent.withValue(event) {
+                let nativeFocused = try await getNativeFocusedWindow(.cancellable)
+                if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, .cancellable) }
+                updateFocusCache(nativeFocused)
 
-            if shouldLayoutWorkspaces && optimisticallyPreLayoutWorkspaces { try await layoutWorkspaces() }
+                if shouldLayoutWorkspaces && optimisticallyPreLayoutWorkspaces { try await layoutWorkspaces() }
 
-            await refreshModel_nonCancellable()
-            try await refresh()
-            gcMonitors()
+                await refreshModel_nonCancellable()
+                try await refresh()
+                gcMonitors()
 
-            updateTrayText()
-            SecureInputPanel.shared.refresh()
-            try await normalizeLayoutReason()
-            if shouldLayoutWorkspaces { try await layoutWorkspaces() }
-            savePersistedWorldIfChanged()
+                updateTrayText()
+                SecureInputPanel.shared.refresh()
+                try await normalizeLayoutReason()
+                if shouldLayoutWorkspaces { try await layoutWorkspaces() }
+                savePersistedWorldIfChanged()
+            }
         }
     }
     switch res {
@@ -61,13 +69,25 @@ func runHeavyCompleteRefreshSession(
 @MainActor
 func runLightSession<T>(
     _ event: RefreshSessionEvent,
+    trigger: String? = nil,
     _: RunSessionGuard,
     body: @MainActor () async throws -> T,
 ) async throws -> T {
     let state = signposter.beginInterval(#function, "event: \(event) axTaskLocalAppThreadToken: \(axTaskLocalAppThreadToken?.idForDebug)")
     defer { signposter.endInterval(#function, state) }
     activeRefreshTask?.cancel() // Give priority to runSession
-    return try await $refreshSessionEvent.withValue(event) {
+    return try await withDecisionLogSession(.light, event, trigger: trigger) {
+        try await runLightSessionBody(event, trigger: trigger, body: body)
+    }
+}
+
+@MainActor
+private func runLightSessionBody<T>(
+    _ event: RefreshSessionEvent,
+    trigger: String?,
+    body: @MainActor () async throws -> T,
+) async throws -> T {
+    try await $refreshSessionEvent.withValue(event) {
         let nativeFocused = try await getNativeFocusedWindow(.cancellable)
         if let nativeFocused { try await debugWindowsIfRecording(nativeFocused, .cancellable) }
         updateFocusCache(nativeFocused)
@@ -86,7 +106,7 @@ func runLightSession<T>(
             focusAfter?.nativeFocus() // syncFocusToMacOs
         }
         savePersistedWorldIfChanged()
-        if !event.isFocusFollowsMouse { scheduleCancellableCompleteRefreshSession(event) }
+        if !event.isFocusFollowsMouse { scheduleCancellableCompleteRefreshSession(event, trigger: trigger) }
         return result
     }
 }
@@ -116,6 +136,7 @@ func refreshModel_nonCancellable() async {
         await checkOnFocusChangedCallbacks_nonCancellable()
         normalizeContainers()
     }
+    recordDecisionLogCheckpoint()
 }
 
 @MainActor
@@ -125,6 +146,12 @@ private func refresh() async throws {
         .refreshAllAndGetAliveWindowIds(frontmostAppBundleId: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
     let aliveWindowIds = mapping.values.compactMap(\.valueOrNilIfTimeout).flatMap(\.keys).toSet()
     let timedOutApps = mapping.filter { $0.value == .timeout }.keys.toSet()
+    if !timedOutApps.isEmpty {
+        recordDecision("apps-timed-out", [
+            "apps": .array(timedOutApps.map { .string($0.rawAppBundleId ?? $0.name) }),
+            "decision": "their windows are kept as they are until the app answers",
+        ])
+    }
 
     for window in MacWindow.allWindows {
         if !aliveWindowIds.contains(window.windowId) && !timedOutApps.contains(window.macApp) {
@@ -144,9 +171,10 @@ private func refresh() async throws {
 
 func refreshObs(_: AXObserver, _: AXUIElement, notif: CFString, _: UnsafeMutableRawPointer?) {
     let notif = notif as String
+    let app = axTaskLocalAppThreadToken?.idForDebug
     Task.startUnstructured { @MainActor in
         if !TrayMenuModel.shared.isEnabled { return }
-        scheduleCancellableCompleteRefreshSession(.ax(notif))
+        scheduleCancellableCompleteRefreshSession(.ax(notif), trigger: app)
     }
 }
 

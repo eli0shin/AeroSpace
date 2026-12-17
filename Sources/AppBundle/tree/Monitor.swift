@@ -102,9 +102,9 @@ extension MonitorInfo {
         return self.toMonitorOrRearrangeMonitors()
     }
 
-    @MainActor func setVisibleWorkspace(_ workspace: Workspace) -> Bool { // todo revisit this API (new name: setVisibleWorkspace)
+    @MainActor func setVisibleWorkspace(_ workspace: Workspace, fileId: MyFileId = #myFileId) -> Bool { // todo revisit this API (new name: setVisibleWorkspace)
         let container = toMonitorOrRearrangeMonitors().getWorkspacesContainerOrCreate()
-        return container.setVisibleWorkspace(workspace)
+        return container.setVisibleWorkspace(workspace, fileId: fileId)
     }
 
     @MainActor func bindWorkspace(_ workspace: Workspace) -> Bool {

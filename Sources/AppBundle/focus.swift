@@ -60,7 +60,7 @@ private struct FrozenFocus: AeroAny, Equatable, Sendable {
 /// AEROSPACE_WORKSPACE env before accessing the global focus.
 @MainActor var globalFocus: LiveFocus { _focus.live }
 
-@MainActor func setFocus(to newFocus: LiveFocus) -> Bool {
+@MainActor func setFocus(to newFocus: LiveFocus, fileId: MyFileId = #myFileId) -> Bool {
     if _focus == newFocus.frozen { return true }
     let oldFocus = globalFocus
     // Normalize mruWindow when focus away from a workspace
@@ -68,16 +68,17 @@ private struct FrozenFocus: AeroAny, Equatable, Sendable {
         oldFocus.windowOrNil?.markAsMostRecentChild()
     }
 
+    recordDecision("focus", ["from": oldFocus.decisionLogValue, "to": newFocus.decisionLogValue], at: fileId)
     _focus = newFocus.frozen
-    let status = newFocus.workspace.workspaceMonitorInfo.setVisibleWorkspace(newFocus.workspace)
+    let status = newFocus.workspace.workspaceMonitorInfo.setVisibleWorkspace(newFocus.workspace, fileId: fileId)
 
     newFocus.windowOrNil?.markAsMostRecentChild()
     return status
 }
 extension Window {
-    @MainActor func focusWindow() -> Bool {
+    @MainActor func focusWindow(fileId: MyFileId = #myFileId) -> Bool {
         if let focus = toLiveFocusOrNil() {
-            return setFocus(to: focus)
+            return setFocus(to: focus, fileId: fileId)
         } else {
             // todo We should also exit-native-hidden/unminimize[/exit-native-fullscreen?] window if we want to fix ID-B6E178F2
             //      and retry to focus the window. Otherwise, it's not possible to focus minimized/hidden windows
@@ -88,7 +89,7 @@ extension Window {
     @MainActor func toLiveFocusOrNil() -> LiveFocus? { visualWorkspace.map { LiveFocus(windowOrNil: self, workspace: $0) } }
 }
 extension Workspace {
-    @MainActor func focusWorkspace() -> Bool { setFocus(to: toLiveFocus()) }
+    @MainActor func focusWorkspace(fileId: MyFileId = #myFileId) -> Bool { setFocus(to: toLiveFocus(), fileId: fileId) }
 
     func toLiveFocus() -> LiveFocus {
         if let wd = mostRecentWindowRecursive {

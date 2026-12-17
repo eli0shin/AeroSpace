@@ -7,11 +7,27 @@ import Common
 /// Alternative names: takeFocusFromMacOs, syncFocusFromMacOs
 @MainActor func updateFocusCache(_ nativeFocused: Window?) {
     if nativeFocused?.parent is MacosPopupWindowsContainer {
+        recordNativeFocusReport(nativeFocused, decision: "ignored: popup window")
         return
     }
     if nativeFocused?.windowId != lastKnownNativeFocusedWindowId {
-        _ = nativeFocused?.focusWindow()
+        if let nativeFocused {
+            // Recorded before focusing so that the cause comes before the `focus` entry it leads to
+            recordNativeFocusReport(nativeFocused, decision: "adopting: macOS reports a different window than last time")
+            if !nativeFocused.focusWindow() {
+                recordNativeFocusReport(nativeFocused, decision: "not adopted: AeroSpace couldn't focus the window")
+            }
+        } else {
+            recordNativeFocusReport(nil, decision: "ignored: no focused window (or the app didn't answer)")
+        }
         lastKnownNativeFocusedWindowId = nativeFocused?.windowId
+    } else if nativeFocused?.windowId != globalFocus.windowOrNil?.windowId {
+        recordNativeFocusReport(
+            nativeFocused,
+            decision: nativeFocused == nil
+                ? "ignored: no focused window (or the app didn't answer)"
+                : "ignored: same window as the last report",
+        )
     }
-    nativeFocused?.macAppUnsafe.lastFocusedNativeWindowOpaqueId = nativeFocused?.windowId
+    (nativeFocused?.app as? MacApp)?.lastFocusedNativeWindowOpaqueId = nativeFocused?.windowId
 }

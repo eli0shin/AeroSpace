@@ -44,16 +44,20 @@ private final class RunLoopAction: NSObject, Sendable {
     let job: RunLoopJob
     private let autoCheckCancelled: Bool
     private let _refreshSessionEvent: RefreshSessionEvent?
+    private let _decisionContext: DecisionContext
     init(job: RunLoopJob, autoCheckCancelled: Bool, _ action: @escaping @Sendable (RunLoopJob) -> ()) {
         self.job = job
         self.autoCheckCancelled = autoCheckCancelled
         _action = action
         _refreshSessionEvent = refreshSessionEvent
+        _decisionContext = decisionContext
     }
     @objc func action() {
         if autoCheckCancelled && job.isCancelled { return }
         $refreshSessionEvent.withValue(_refreshSessionEvent) {
-            _action(job)
+            $decisionContext.withValue(_decisionContext) {
+                _action(job)
+            }
         }
     }
 }

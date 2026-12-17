@@ -1,5 +1,11 @@
 # aerospace
 
+## 1.1.1
+
+### Patch Changes
+
+- [#13](https://github.com/eli0shin/AeroSpace/pull/13) [`a1c45f6`](https://github.com/eli0shin/AeroSpace/commit/a1c45f6e2e3a886b50cac96165bd244e122c4345) Thanks [@eli0shin](https://github.com/eli0shin)! - A window that was tiled stays tiled after AeroSpace restarts, even when AeroSpace would float it as a dialog (borderless windows, windows without a full-screen button).
+
 ## 1.1.0
 
 ### Minor Changes

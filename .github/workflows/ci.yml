@@ -32,7 +32,7 @@ jobs:
       - name: toolchain
         run: |
           sw_vers
-          brew install bash # script/setup.sh needs bash 5; the runner ships 3.2
+          brew install bash fish # script/setup.sh needs bash 5; the runner ships 3.2. script/test-install.sh runs fish
           HOMEBREW_DISABLE_LOAD_FORMULA=1 brew update # Needed for swiftly
           brew install swiftly
           swiftly init --skip-install --assume-yes --verbose

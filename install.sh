@@ -3,8 +3,9 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/eli0shin/AeroSpace/main/install.sh | bash
 #
-# The app goes in ~/Applications, the aerospace command is linked in ~/.local/bin and its man
-# pages in ~/.local/share/man. A running AeroSpace is left running. dev-docs/release.md.
+# The app goes in ~/Applications, the aerospace command is linked in ~/.local/bin, its man pages in
+# ~/.local/share/man and its shell completions in ~/.local/share. A running AeroSpace is left
+# running. dev-docs/release.md.
 set -euo pipefail
 
 repo=eli0shin/AeroSpace
@@ -13,6 +14,7 @@ download_url=${AEROSPACE_DOWNLOAD_URL:-https://github.com/$repo/releases/downloa
 apps=${AEROSPACE_APP_DIR:-$HOME/Applications}
 bin=${AEROSPACE_BIN_DIR:-$HOME/.local/bin}
 man=${AEROSPACE_MAN_DIR:-${bin%/*}/share/man}
+data=${AEROSPACE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}}
 old_apps=${AEROSPACE_OLD_APP_DIR:-/Applications}
 caskrooms=${AEROSPACE_CASKROOMS:-/opt/homebrew/Caskroom:/usr/local/Caskroom}
 process=${AEROSPACE_PROCESS_NAME:-AeroSpace}
@@ -154,6 +156,25 @@ link_cli() {
         if [[ -e $link && ! -L $link ]]; then continue; fi
         ln -sfn "$page" "$link"
     done
+
+    # fish and bash-completion look in these with no setup; zsh only with the folder on fpath.
+    local completions=$app/Contents/Resources/shell-completion
+    link_completion "$completions/fish/aerospace.fish" "$data/fish/vendor_completions.d/aerospace.fish"
+    link_completion "$completions/bash/aerospace" "$data/bash-completion/completions/aerospace"
+    link_completion "$completions/zsh/_aerospace" "$data/zsh/site-functions/_aerospace"
+}
+
+# link_completion <file> <link>: links <link> to <file> in the app, leaving a file of Eli's own at
+# <link>, and removing the link when this version has no <file>.
+link_completion() {
+    local file=$1 link=$2
+    if [[ -e $link && ! -L $link ]]; then return; fi
+    if [[ ! -e $file ]]; then
+        if [[ -L $link && $(readlink "$link") == "$file" ]]; then rm -f "$link"; fi
+        return
+    fi
+    mkdir -p "${link%/*}" || fail "can't create ${link%/*}"
+    ln -sfn "$file" "$link"
 }
 
 before=

@@ -25,12 +25,17 @@ final class MacWindow: Window {
     static func getOrRegister(windowId: OpaqueWindowId, macApp: MacApp) async throws -> MacWindow? {
         if let existing = allWindowsMap[windowId] { return existing }
         let rect = try await macApp.getAxRect(windowId, .cancellable)
+        let restored = windowToRestore(pid: macApp.pid, windowId: macApp.nativeWindowId(of: windowId), appBundleId: macApp.rawAppBundleId)
         let data = try await unbindAndGetBindingDataForNewWindow(
             windowId,
             macApp,
-            isStartup
-                ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
-                : globalFocus.workspace,
+            // Resolved after the AX requests: a workspace looked up before them could be garbage collected meanwhile
+            restored.map { Workspace.get(byName: $0.workspace) } ?? (
+                isStartup
+                    ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
+                    : globalFocus.workspace
+            ),
+            isFloating: restored?.isFloating == true,
             window: nil,
             .cancellable,
         )
@@ -40,9 +45,11 @@ final class MacWindow: Window {
         if let existing = allWindowsMap[windowId] { return existing }
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         allWindowsMap[windowId] = window
+        if let restored { markWindowRestored(restored) }
 
         try await debugWindowsIfRecording(window, .cancellable)
-        if try await !restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window) {
+        // A window restored after an AeroSpace restart isn't new: on-window-detected already ran for it
+        if restored == nil, try await !restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window) {
             await runOnWindowDetected(ifConventional: window)
         }
         return window
@@ -231,13 +238,22 @@ extension Window {
 
 // The function is private because it's unsafe. It leaves the window in unbound state
 @MainActor
-private func unbindAndGetBindingDataForNewWindow(_ windowId: OpaqueWindowId, _ macApp: MacApp, _ workspace: Workspace, window: Window?, _ cm: CancellationMode) async throws -> ResOrTimeout<BindingData> {
+private func unbindAndGetBindingDataForNewWindow(
+    _ windowId: OpaqueWindowId,
+    _ macApp: MacApp,
+    _ workspace: @autoclosure @MainActor () -> Workspace,
+    isFloating: Bool = false,
+    window: Window?,
+    _ cm: CancellationMode,
+) async throws -> ResOrTimeout<BindingData> {
     let windowLevel = try await macApp.getWindowLevel(windowId, cm)
     return try await macApp.getAxUiElementWindowType(windowId, windowLevel, cm).map { windowType in
         switch windowType {
             case .popup: BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .dialog: BindingData(parent: workspace.floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .window: unbindAndGetBindingDataForNewTilingWindow(workspace, window: window)
+            case .dialog: BindingData(parent: workspace().floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+            case .window where isFloating:
+                BindingData(parent: workspace().floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+            case .window: unbindAndGetBindingDataForNewTilingWindow(workspace(), window: window)
         }
     }
 }

@@ -29,6 +29,7 @@ import Foundation
                 .min()?
                 .focusWorkspace()
         }
+        restorePersistedWorldAtStartup()
         await runHeavyCompleteRefreshSession(
             .startup,
             // It's important for the first initialization to be non cancellable

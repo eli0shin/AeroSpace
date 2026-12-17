@@ -1,0 +1,125 @@
+@testable import AppBundle
+import Common
+import Foundation
+import Testing
+
+@MainActor
+@Suite(.serializedGlobally)
+struct PersistedWorldTest {
+    init() { setUpWorkspacesForTests() }
+
+    private let testAppBundleId = TestApp.shared.rawAppBundleId
+
+    @Test func testCaptureRecordsTheWorkspaceOfEveryWindow() {
+        let a = Workspace.get(byName: "a")
+        let b = Workspace.get(byName: "b")
+        TestWindow.new(id: 1, parent: a.rootTilingContainer)
+        TestWindow.new(id: 2, parent: a.floatingWindowsContainer)
+        TestWindow.new(id: 3, parent: b.rootTilingContainer)
+        #expect(b.focusWorkspace())
+
+        assertEquals(
+            capturePersistedWorld(isProcessAlive: { _ in true }, bootTime: 42),
+            PersistedWorld(
+                bootTime: 42,
+                focusedWorkspace: "b",
+                monitors: [PersistedMonitor(topLeftX: 0, topLeftY: 0, visibleWorkspace: "b")],
+                windows: [
+                    PersistedWindow(pid: 0, windowId: 1, appBundleId: testAppBundleId, workspace: "a", isFloating: false),
+                    PersistedWindow(pid: 0, windowId: 2, appBundleId: testAppBundleId, workspace: "a", isFloating: true),
+                    PersistedWindow(pid: 0, windowId: 3, appBundleId: testAppBundleId, workspace: "b", isFloating: false),
+                ],
+            ),
+        )
+    }
+
+    @Test func testRestartRestoresWindowsAndFocusedWorkspace() throws {
+        let a = Workspace.get(byName: "a")
+        let b = Workspace.get(byName: "b")
+        TestWindow.new(id: 1, parent: a.rootTilingContainer)
+        TestWindow.new(id: 2, parent: b.floatingWindowsContainer)
+        #expect(a.focusWorkspace())
+        let file = PersistedWorldFile(url: try temporaryFileUrl())
+        try file.save(capturePersistedWorld(isProcessAlive: { _ in true }, bootTime: 42))
+
+        // AeroSpace restarts with an empty tree
+        setUpWorkspacesForTests()
+        restorePersistedWorld(try #require(file.load(bootTime: 42)))
+
+        assertEquals(globalFocus.workspace.name, "a")
+        assertEquals(mainMonitorInfo.visibleWorkspace.name, "a")
+        assertEquals(
+            windowToRestore(pid: 0, windowId: 1, appBundleId: testAppBundleId),
+            PersistedWindow(pid: 0, windowId: 1, appBundleId: testAppBundleId, workspace: "a", isFloating: false),
+        )
+        assertEquals(
+            windowToRestore(pid: 0, windowId: 2, appBundleId: testAppBundleId),
+            PersistedWindow(pid: 0, windowId: 2, appBundleId: testAppBundleId, workspace: "b", isFloating: true),
+        )
+    }
+
+    @Test func testWindowOpenedWhileAeroSpaceWasNotRunningIsNotRestored() {
+        restorePersistedWorld(worldWithWindows([
+            PersistedWindow(pid: 7, windowId: 1, appBundleId: "app", workspace: "a", isFloating: false),
+        ]))
+
+        assertNil(windowToRestore(pid: 7, windowId: 2, appBundleId: "app")) // new window of the same app
+        assertNil(windowToRestore(pid: 8, windowId: 1, appBundleId: "app")) // same window id in another process
+        assertNil(windowToRestore(pid: 7, windowId: 1, appBundleId: "other")) // pid reused by another app
+        assertNil(windowToRestore(pid: 7, windowId: nil, appBundleId: "app"))
+        assertNotNil(windowToRestore(pid: 7, windowId: 1, appBundleId: "app"))
+    }
+
+    @Test func testRestoredWindowIsRestoredOnce() throws {
+        restorePersistedWorld(worldWithWindows([
+            PersistedWindow(pid: 7, windowId: 1, appBundleId: "app", workspace: "a", isFloating: false),
+        ]))
+        markWindowRestored(try #require(windowToRestore(pid: 7, windowId: 1, appBundleId: "app")))
+        assertNil(windowToRestore(pid: 7, windowId: 1, appBundleId: "app"))
+    }
+
+    @Test func testCaptureKeepsUnregisteredWindowsWhileTheirAppRuns() {
+        let running = PersistedWindow(pid: 7, windowId: 1, appBundleId: "running", workspace: "a", isFloating: false)
+        let quit = PersistedWindow(pid: 8, windowId: 2, appBundleId: "quit", workspace: "b", isFloating: false)
+        restorePersistedWorld(worldWithWindows([running, quit]))
+
+        assertEquals(capturePersistedWorld(isProcessAlive: { $0 == 7 }, bootTime: 42).windows, [running])
+        assertNil(windowToRestore(pid: 8, windowId: 2, appBundleId: "quit"))
+    }
+
+    @Test func testRegisteredWindowOverridesItsSavedWorkspace() {
+        restorePersistedWorld(worldWithWindows([
+            PersistedWindow(pid: 0, windowId: 1, appBundleId: testAppBundleId, workspace: "a", isFloating: false),
+        ]))
+        TestWindow.new(id: 1, parent: Workspace.get(byName: "b").rootTilingContainer)
+
+        assertEquals(
+            capturePersistedWorld(isProcessAlive: { _ in true }, bootTime: 42).windows,
+            [PersistedWindow(pid: 0, windowId: 1, appBundleId: testAppBundleId, workspace: "b", isFloating: false)],
+        )
+    }
+
+    @Test func testFileFromAnotherBootIsIgnored() throws {
+        let file = PersistedWorldFile(url: try temporaryFileUrl())
+        try file.save(worldWithWindows([]))
+        assertNotNil(file.load(bootTime: 42))
+        assertNil(file.load(bootTime: 43))
+    }
+
+    @Test func testMissingOrCorruptFileIsIgnored() throws {
+        let url = try temporaryFileUrl()
+        assertNil(PersistedWorldFile(url: url).load(bootTime: 42))
+        try Data("{".utf8).write(to: url)
+        assertNil(PersistedWorldFile(url: url).load(bootTime: 42))
+    }
+
+    private func worldWithWindows(_ windows: [PersistedWindow]) -> PersistedWorld {
+        PersistedWorld(bootTime: 42, focusedWorkspace: "a", monitors: [], windows: windows)
+    }
+}
+
+private func temporaryFileUrl() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "PersistedWorldTest-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir.appending(path: "window-workspaces.json")
+}

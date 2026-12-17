@@ -10,6 +10,19 @@ public func menuBar(viewModel: TrayMenuModel) -> some Scene { // todo should it 
         Text(shortIdentification)
         Button("Copy to clipboard") { identification.copyToClipboard() }
             .keyboardShortcut("C", modifiers: .command)
+        if let notice = viewModel.updateNotice {
+            Divider()
+            Text(notice.text)
+            if notice.canRestart {
+                Button("Restart to update") {
+                    Task.startUnstructured {
+                        if case .restart = await Updates.shared.prepareRestart() {
+                            Updates.shared.restartIfPending()
+                        }
+                    }
+                }
+            }
+        }
         Divider()
 
         if viewModel.axPermissionStatus == .granted {

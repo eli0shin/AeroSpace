@@ -1,6 +1,7 @@
 import AppKit
 import Common
 import Network
+import os
 
 func startUnixSocketServer() {
     try? FileManager.default.removeItem(atPath: socketPath)
@@ -85,34 +86,49 @@ private func newConnection(_ connection: NWConnection) async { // todo add exit 
                 await answerToClient(exitCode: err.exitCode, stderr: err.msg)
                 continue
             case .cmd(let command):
+                let restart = RestartAfterAnswer()
                 var answer: ServerAnswer =
-                    await Result {
-                        try await runLightSession(.socketServer(command.args), token) { () throws in
-                            let env = CmdEnv.init(
-                                windowId: request.windowId.flattenOptional(),
-                                workspaceName: request.workspace.flattenOptional(),
-                            )
-                            let cmdResult = await command.run(env, CmdStdin(request.stdin))
-                            return ServerAnswer(
-                                exitCode: cmdResult.exitCode.rawValue,
-                                stdout: cmdResult.stdout.joined(separator: "\n"),
-                                stderr: cmdResult.stderr.joined(separator: "\n"),
+                    await $restartAfterAnswer.withValue(restart) {
+                        await Result {
+                            try await runLightSession(.socketServer(command.args), token) { () throws in
+                                let env = CmdEnv.init(
+                                    windowId: request.windowId.flattenOptional(),
+                                    workspaceName: request.workspace.flattenOptional(),
+                                )
+                                let cmdResult = await command.run(env, CmdStdin(request.stdin))
+                                return ServerAnswer(
+                                    exitCode: cmdResult.exitCode.rawValue,
+                                    stdout: cmdResult.stdout.joined(separator: "\n"),
+                                    stderr: cmdResult.stderr.joined(separator: "\n"),
+                                    serverVersionAndHash: serverVersionAndHash,
+                                )
+                            }
+                        }
+                        .get { err in
+                            ServerAnswer(
+                                exitCode: command.args.failExitCode,
+                                stderr: "Fail to await main thread. \(err.localizedDescription)",
                                 serverVersionAndHash: serverVersionAndHash,
                             )
                         }
-                    }
-                    .get { err in
-                        ServerAnswer(
-                            exitCode: command.args.failExitCode,
-                            stderr: "Fail to await main thread. \(err.localizedDescription)",
-                            serverVersionAndHash: serverVersionAndHash,
-                        )
                     }
                 if request.windowId == nil || request.workspace == nil {
                     answer.stderr += "\n\nAeroSpace client has sent incomplete JSON request. 'windowId' or/and 'workspace' fields are missing. Please forward your AEROSPACE_WINDOW_ID and AEROSPACE_WORKSPACE environment variables to these JSON fields. If the appropriate environment variables are empty, pass explicit 'null' in the JSON."
                 }
                 await answerToClient(answer)
+                // Only the connection whose command ran `update`, once it has its answer
+                if restart.requested { await Updates.shared.restartIfPending() }
                 continue
         }
     }
 }
+
+/// Set by `update` run within a socket request (directly, or through `eval`, `trigger-binding` or a
+/// callback), so AeroSpace restarts after that request's client has its answer, and not before
+final class RestartAfterAnswer: Sendable {
+    private let _requested = OSAllocatedUnfairLock(initialState: false)
+    var requested: Bool { _requested.withLock { $0 } }
+    func request() { _requested.withLock { $0 = true } }
+}
+
+@TaskLocal var restartAfterAnswer: RestartAfterAnswer? = nil

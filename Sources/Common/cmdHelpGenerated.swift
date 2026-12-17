@@ -171,6 +171,9 @@ let trigger_binding_help_generated = """
 let true_help_generated = """
     USAGE: true [-h|--help]
     """
+let update_help_generated = """
+    USAGE: update [-h|--help]
+    """
 let volume_help_generated = """
     USAGE: volume [-h|--help] (up|down) [--no-gui]
        OR: volume [-h|--help] (mute-toggle|mute-off|mute-on) [--no-gui]

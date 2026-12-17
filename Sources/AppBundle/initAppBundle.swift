@@ -31,6 +31,7 @@ import Foundation
         unsafe _experimentalNativeTabs = config.experimentalNativeTabs
 
         startUnixSocketServer()
+        Updates.shared.start()
         GlobalObserver.initObserver()
         Workspace.garbageCollectUnusedWorkspaces() // init workspaces
         for monitor in Monitor.all {

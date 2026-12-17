@@ -93,6 +93,8 @@ aerospace -h;
     | trigger-binding <binding> --mode <mode_id>
     | trigger-binding --mode <mode_id> <binding>
 
+    | update
+
     | volume [--no-gui] (up|down) [--no-gui]
     | volume [--no-gui] (mute-toggle|mute-on|mute-off) [--no-gui]
     | volume [--no-gui] set <number> [--no-gui]

@@ -5,9 +5,11 @@
 
 # Unignored top level .dirs
 !/.bundle
+!/.changeset
 !/.github
 
 /Gemfile.lock
+/node_modules
 /xcode/.xcode-build
 
 # XCode User settings

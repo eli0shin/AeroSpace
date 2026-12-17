@@ -1,0 +1,11 @@
+{
+  "name": "aerospace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Versioning only: changesets keeps the fork's version here, and script/release-macos.sh builds AeroSpace at it (dev-docs/release.md).",
+  "license": "MIT",
+  "devDependencies": {
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.2.0"
+  }
+}

@@ -1,0 +1,28 @@
+name: changeset check
+
+# A PR that changes what ships (.changeset/config.json's changedFilePatterns) adds a changeset.
+# dev-docs/release.md.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  changeset:
+    if: github.head_ref != 'changeset-release/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2.2.0
+      - name: install
+        run: bun install --frozen-lockfile
+      - name: changeset status
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: bunx changeset status --since="$BASE"

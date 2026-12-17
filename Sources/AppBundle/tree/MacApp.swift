@@ -17,7 +17,7 @@ final class MacApp: AbstractApp {
     private var thread: Thread?
     private var setFrameJobs: [OpaqueWindowId: RunLoopJob] = [:]
     private var windowIdMapping = BiDictionary<OpaqueWindowId, UInt32>()
-    @MainActor private static var focusJob: RunLoopJob? = nil
+    @MainActor static var focusJob: RunLoopJob? = nil
 
     /*conforms*/ var name: String? { nsApp.localizedName }
     /*conforms*/ var execPath: String? { nsApp.executableURL?.path }
@@ -132,14 +132,32 @@ final class MacApp: AbstractApp {
     }
 
     // todo merge together with detectNewWindows
-    func getFocusedWindow(_ cm: CancellationMode) async throws -> Window? {
-        let nativeWindowId = try await thread?.runInLoop(cm) { [nsApp, axApp, windows] job in
-            try axApp.threadGuarded.getIndividual(Ax.focusedWindowAttr).valueOrNil()
-                .flatMap { try windows.threadGuarded.getOrRegisterAxWindow(windowId: $0.windowId, $0.ax.cast, nsApp, job) }?
-                .windowId
+    /// `.timeout` means that the app didn't tell which window is focused. It doesn't mean that no window is focused
+    func getFocusedWindow(_ cm: CancellationMode) async throws -> ResOrTimeout<Window?> {
+        let nativeWindowId: ResOrTimeout<UInt32?>? = try await thread?.runInLoop(cm) { [nsApp, axApp, windows] job in
+            let focusedElement: (any AxUiElementMock)?
+            switch axApp.threadGuarded.getIndividual(Ax.focusedWindowElementAttr) {
+                case .res(let it): focusedElement = it
+                case .timeout: return .timeout
+            }
+            guard let focusedElement else { return .res(nil) }
+            switch focusedElement.containingNativeWindowId() {
+                case .res(nil): return .res(nil) // Not a window. E.g. Finder's desktop
+                case .timeout: return .timeout
+                case .res(let windowId?):
+                    // nil if the window's attributes timed out, or the window registration is delayed (e.g. the mouse is down)
+                    let axWindow = try windows.threadGuarded.getOrRegisterAxWindow(windowId: windowId, focusedElement.cast, nsApp, job)
+                    return axWindow.map { .res($0.windowId) } ?? .timeout
+            }
         }
-        guard let nativeWindowId else { return nil }
-        return try await MacWindow.getOrRegister(windowId: getOrRegisterOpaqueWindowId(nativeWindowId), macApp: self)
+        switch nativeWindowId {
+            case nil, .res(nil): return .res(nil)
+            case .timeout: return .timeout
+            case .res(let nativeWindowId?):
+                // nil only if the window's type couldn't be read in time
+                let window = try await MacWindow.getOrRegister(windowId: getOrRegisterOpaqueWindowId(nativeWindowId), macApp: self)
+                return window.map { .res($0) } ?? .timeout
+        }
     }
 
     @MainActor func nativeFocus(_ windowId: OpaqueWindowId) {
@@ -160,17 +178,20 @@ final class MacApp: AbstractApp {
             }
         } else {
             recordNativeFocusRequest(windowId, method: "raise the window and activate the app")
+            let windowForDecisionLog = decisionLogWindowValue(windowId, self)
             MacApp.focusJob = withWindowAsync(windowId, .cancellable) { [nsApp] window, job in
                 // Raise firstly to make sure that by the time we activate the app, the window would be already on top
                 window.set(Ax.isMainAttr, true)
                 let start = ContinuousClock.now
                 let error = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                 recordAxCallIfSlow("perform AXRaise", since: start, error)
-                if #available(macOS 14, *) {
-                    nsApp.activate()
-                } else {
-                    // Deprecated since #macos14
-                    nsApp.activate(options: .activateIgnoringOtherApps)
+                finishNativeFocusJob(job, window: windowForDecisionLog) {
+                    if #available(macOS 14, *) {
+                        nsApp.activate()
+                    } else {
+                        // Deprecated since #macos14
+                        nsApp.activate(options: .activateIgnoringOtherApps)
+                    }
                 }
             }
         }
@@ -181,6 +202,10 @@ final class MacApp: AbstractApp {
             "window": decisionLogWindowValue(windowId, self),
             "method": .string(method),
         ])
+    }
+
+    @MainActor static func cancelNativeFocus() {
+        focusJob?.cancel()
     }
 
     func setAxFrame(_ windowId: OpaqueWindowId, _ topLeft: Point?, _ size: CGSize?) {
@@ -537,6 +562,16 @@ extension [UInt32: AxWindow] {
             return nil
         }
     }
+}
+
+/// The last step of a focus job, after its AX calls. They can take seconds in a slow app. If a newer command replaced the
+/// request meanwhile, activating the app now would focus a window that the command moved the focus away from
+func finishNativeFocusJob(_ job: RunLoopJob, window: DecisionLogValue, activate: () -> Void) {
+    if job.isCancelled {
+        recordDecision("native-focus-request-canceled", ["window": window])
+        return
+    }
+    activate()
 }
 
 private func getAxRect(window: AXUIElement) -> Rect? {

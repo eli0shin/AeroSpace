@@ -5,7 +5,7 @@ import Common
 var appForTests: (any AbstractApp)? = nil
 
 @MainActor
-private var focusedApp: (any AbstractApp)? {
+var nativeFocusedApp: (any AbstractApp)? {
     get async throws {
         if isUnitTest {
             return appForTests
@@ -20,6 +20,6 @@ private var focusedApp: (any AbstractApp)? {
 }
 
 @MainActor
-func getNativeFocusedWindow(_ cm: CancellationMode) async throws -> Window? {
-    try await focusedApp?.getFocusedWindow(cm)
+func getNativeFocusedWindow(_ cm: CancellationMode) async throws -> ResOrTimeout<Window?> {
+    try await nativeFocusedApp?.getFocusedWindow(cm) ?? .res(nil)
 }

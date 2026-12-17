@@ -73,6 +73,19 @@ struct PersistedWorldTest {
         assertEquals(mainMonitorInfo.visibleWorkspace.name, "a")
     }
 
+    @Test func testKeyWindowStaysFocusedWhenItIsOnTheRestoredWorkspace() {
+        restorePersistedWorld(PersistedWorld(bootSessionId: "boot-a", focusedWorkspace: "a", monitors: [], windows: []))
+        let a = Workspace.get(byName: "a")
+
+        // The startup refresh session focuses the macOS key window, then registers another window on the same workspace
+        let keyWindow = TestWindow.new(id: 1, parent: a.rootTilingContainer)
+        #expect(keyWindow.focusWindow())
+        TestWindow.new(id: 2, parent: a.rootTilingContainer).markAsMostRecentChild()
+
+        focusRestoredWorkspaceAfterStartup()
+        assertEquals(globalFocus.windowOrNil?.windowId, 1)
+    }
+
     @Test func testCurrentBootSessionIdIsStable() {
         assertNotNil(currentBootSessionId())
         assertEquals(currentBootSessionId(), currentBootSessionId())

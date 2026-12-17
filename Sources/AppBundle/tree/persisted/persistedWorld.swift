@@ -90,9 +90,11 @@ private let persistedWorldFile = PersistedWorldFile(
 
 /// The startup refresh session takes focus from the macOS key window, which can be on another workspace,
 /// for example when the focused workspace was empty. Focus the restored workspace again after it.
+/// Only if focus left it: focusing it again would move focus off the key window to the workspace's most recent window.
 @MainActor func focusRestoredWorkspaceAfterStartup() {
     guard let name = restoredFocusedWorkspace else { return }
     restoredFocusedWorkspace = nil
+    if globalFocus.workspace.name == name { return }
     _ = Workspace.get(byName: name).focusWorkspace()
 }
 

@@ -14,10 +14,11 @@ struct UpdateCommand: Command {
             case .restart(let version, let said):
                 if !said.isEmpty { io.err(said) }
                 io.out("Installed AeroSpace \(version). AeroSpace restarts on it now.")
-                if case .socketServer(let args) = refreshSessionEvent, args is UpdateCmdArgs {
-                    // `aerospace update` itself: server.swift restarts once this connection has its answer
+                if let restartAfterAnswer {
+                    // From the CLI: server.swift restarts once this request's client has its answer
+                    restartAfterAnswer.request()
                 } else {
-                    // A hotkey, a callback, or `aerospace eval`
+                    // A hotkey or the config's callbacks
                     Task.startUnstructured { @MainActor in Updates.shared.restartIfPending() }
                 }
                 return .succ

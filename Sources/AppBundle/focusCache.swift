@@ -38,6 +38,15 @@ import Common
     }
 }
 
+/// Sessions call it when they change the focused window
+@MainActor func syncFocusToMacOs(_ window: Window?) {
+    if let window {
+        window.nativeFocus()
+    } else {
+        MacApp.cancelNativeFocus() // An empty workspace is focused. Don't let an earlier, slow request activate its app
+    }
+}
+
 /// The data should flow (from nativeFocused to focused) and
 ///                      (from nativeFocused to lastKnownNativeFocusedWindowId)
 /// Alternative names: takeFocusFromMacOs, syncFocusFromMacOs

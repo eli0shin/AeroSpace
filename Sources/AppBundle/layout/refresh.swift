@@ -99,7 +99,7 @@ private func runLightSessionBody<T>(
         SecureInputPanel.shared.refresh()
         if !event.isFocusFollowsMouse { try await layoutWorkspaces() }
         if focusBefore != focusAfter {
-            focusAfter?.nativeFocus() // syncFocusToMacOs
+            syncFocusToMacOs(focusAfter)
         }
         savePersistedWorldIfChanged()
         if !event.isFocusFollowsMouse { scheduleCancellableCompleteRefreshSession(event, trigger: trigger) }

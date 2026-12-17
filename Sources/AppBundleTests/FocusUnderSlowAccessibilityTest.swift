@@ -72,6 +72,34 @@ struct FocusUnderSlowAccessibilityTest {
         assertEquals(globalFocus.workspace.name, "3")
     }
 
+    @Test func replacedFocusJobDoesntActivateItsApp() {
+        resetDecisionLogForTests()
+        let job = RunLoopJob(.cancellable)
+        job.cancel() // A newer command replaced the request while the job's AX calls were slow
+        var activated = false
+
+        finishNativeFocusJob(job, window: a.decisionLogValue) { activated = true }
+
+        assertFalse(activated)
+        assertEquals(decisionLogEntriesForTests.withLock { $0 }.map(\.kind), ["native-focus-request-canceled"])
+    }
+
+    @Test func focusJobThatWasntReplacedActivatesItsApp() {
+        var activated = false
+        finishNativeFocusJob(RunLoopJob(.cancellable), window: a.decisionLogValue) { activated = true }
+        assertTrue(activated)
+    }
+
+    @Test func focusingEmptyWorkspaceCancelsPendingFocusJob() async throws {
+        let job = RunLoopJob(.cancellable) // A slow focus job for an earlier command
+        MacApp.focusJob = job
+        defer { MacApp.focusJob = nil }
+
+        try await runCommandSession("workspace 4")
+
+        assertTrue(job.isCancelled)
+    }
+
     @Test func focusChangeIsFollowed() async throws {
         TestApp.shared.focusedWindow = b
         try await runRefreshSession()
@@ -103,7 +131,7 @@ struct FocusUnderSlowAccessibilityTest {
     }
 }
 
-/// The focus steps of runLightSession, around a command
+/// The focus steps of runLightSession, around a command. It shares syncFocusToMacOs with runLightSession
 @MainActor
 private func runCommandSession(_ command: String) async throws {
     try await syncFocusFromMacOs(.cancellable)
@@ -112,7 +140,7 @@ private func runCommandSession(_ command: String) async throws {
     assertEquals(result.exitCode.rawValue, 0)
     let focusAfter = globalFocus.windowOrNil
     if focusBefore != focusAfter {
-        focusAfter?.nativeFocus()
+        syncFocusToMacOs(focusAfter)
     }
 }
 

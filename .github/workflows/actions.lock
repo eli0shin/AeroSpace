@@ -3,11 +3,7 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/build.yml':
-        - 'actions/checkout@v7.0.1'
-    '.github/workflows/close-third-party-issues.yml': []
-    '.github/workflows/label-incoming-prs.yml': []
-    '.github/workflows/queue.yml':
+    '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
 dependencies:
     'actions/checkout@v7.0.1':

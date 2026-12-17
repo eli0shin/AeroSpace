@@ -1,0 +1,42 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  AEROSPACE_VERBOSE_BUILD: 1
+  SWIFTPM_WARNINGS_AS_ERRORS: 1
+
+jobs:
+  # One job on one macOS runner, so a run never occupies two of the account's
+  # 5 concurrent macOS jobs. Its name is the check a PR merges on.
+  test:
+    name: test
+    # macOS 27 on Apple silicon, what the fork is built for
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: toolchain
+        run: |
+          sw_vers
+          brew install bash # script/setup.sh needs bash 5; the runner ships 3.2
+          HOMEBREW_DISABLE_LOAD_FORMULA=1 brew update # Needed for swiftly
+          brew install swiftly
+          swiftly init --skip-install --assume-yes --verbose
+          swiftly install # the version in .swift-version
+          swiftly run swift --version
+      - name: ./test.sh
+        run: ./test.sh

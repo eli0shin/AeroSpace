@@ -35,7 +35,7 @@ final class MacWindow: Window {
                     ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
                     : globalFocus.workspace
             ),
-            isFloating: restored?.isFloating == true,
+            restoredIsFloating: restored?.isFloating,
             window: nil,
             .cancellable,
         )
@@ -269,19 +269,36 @@ private func unbindAndGetBindingDataForNewWindow(
     _ windowId: OpaqueWindowId,
     _ macApp: MacApp,
     _ workspace: @autoclosure @MainActor () -> Workspace,
-    isFloating: Bool = false,
+    restoredIsFloating: Bool? = nil,
     window: Window?,
     _ cm: CancellationMode,
 ) async throws -> ResOrTimeout<BindingData> {
     let windowLevel = try await macApp.getWindowLevel(windowId, cm)
     return try await macApp.getAxUiElementWindowType(windowId, windowLevel, cm).map { windowType in
-        switch windowType {
+        switch newWindowPlacement(windowType, restoredIsFloating: restoredIsFloating) {
             case .popup: BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .dialog: BindingData(parent: workspace().floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .window where isFloating:
-                BindingData(parent: workspace().floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .window: unbindAndGetBindingDataForNewTilingWindow(workspace(), window: window)
+            case .floating: BindingData(parent: workspace().floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
+            case .tiling: unbindAndGetBindingDataForNewTilingWindow(workspace(), window: window)
         }
+    }
+}
+
+enum NewWindowPlacement: Equatable {
+    case popup, floating, tiling
+}
+
+/// A window restored after an AeroSpace restart goes back to the layout it had before the restart, because
+/// on-window-detected doesn't run for it again. Otherwise a dialog that an on-window-detected callback tiled
+/// would float after every restart.
+func newWindowPlacement(_ windowType: AxUiElementWindowType, restoredIsFloating: Bool?) -> NewWindowPlacement {
+    switch windowType {
+        case .popup: .popup
+        case .dialog, .window:
+            if let restoredIsFloating {
+                restoredIsFloating ? .floating : .tiling
+            } else {
+                windowType == .dialog ? .floating : .tiling
+            }
     }
 }
 

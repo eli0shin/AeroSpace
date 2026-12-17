@@ -132,6 +132,21 @@ struct PersistedWorldTest {
         )
     }
 
+    @Test func testRestoredWindowKeepsTheLayoutItHadBeforeTheRestart() {
+        // An on-window-detected callback tiled the dialog before the restart and doesn't run for it again
+        assertEquals(newWindowPlacement(.dialog, restoredIsFloating: false), .tiling)
+        assertEquals(newWindowPlacement(.dialog, restoredIsFloating: true), .floating)
+        assertEquals(newWindowPlacement(.window, restoredIsFloating: false), .tiling)
+        assertEquals(newWindowPlacement(.window, restoredIsFloating: true), .floating)
+        assertEquals(newWindowPlacement(.popup, restoredIsFloating: false), .popup)
+    }
+
+    @Test func testNewWindowIsPlacedByItsWindowType() {
+        assertEquals(newWindowPlacement(.dialog, restoredIsFloating: nil), .floating)
+        assertEquals(newWindowPlacement(.window, restoredIsFloating: nil), .tiling)
+        assertEquals(newWindowPlacement(.popup, restoredIsFloating: nil), .popup)
+    }
+
     @Test func testFileFromAnotherBootIsIgnored() throws {
         let file = PersistedWorldFile(url: try temporaryFileUrl())
         try file.save(worldWithWindows([]))

@@ -11,7 +11,7 @@ import Common
 /// and the app's bundle id guards against a pid reused by another app. A window opened while AeroSpace wasn't running
 /// isn't in the saved state, so it's placed as any new window is.
 struct PersistedWorld: Codable, Equatable, Sendable {
-    var bootTime: Int?
+    var bootSessionId: String?
     var focusedWorkspace: String
     var monitors: [PersistedMonitor]
     var windows: [PersistedWindow]
@@ -42,11 +42,11 @@ struct PersistedWindowKey: Hashable, Sendable {
 struct PersistedWorldFile: Sendable {
     let url: URL
 
-    /// nil if the file doesn't exist, can't be read, or was saved before the last boot
-    func load(bootTime: Int? = currentBootTime()) -> PersistedWorld? {
+    /// nil if the file doesn't exist, can't be read, or was saved in another boot
+    func load(bootSessionId: String? = currentBootSessionId()) -> PersistedWorld? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         guard let world = try? JSONDecoder().decode(PersistedWorld.self, from: data) else { return nil }
-        if world.bootTime != bootTime { return nil }
+        if world.bootSessionId != bootSessionId { return nil }
         return world
     }
 
@@ -66,6 +66,8 @@ private let persistedWorldFile = PersistedWorldFile(
 /// Windows saved before the restart that AeroSpace hasn't registered yet
 @MainActor var windowsToRestore: [PersistedWindowKey: PersistedWindow] = [:]
 @MainActor private var lastSavedWorld: PersistedWorld? = nil
+/// The workspace that was focused before the restart, until the startup refresh session is over
+@MainActor private var restoredFocusedWorkspace: String? = nil
 
 @MainActor func restorePersistedWorldAtStartup() {
     if isUnitTest { return }
@@ -82,7 +84,16 @@ private let persistedWorldFile = PersistedWorldFile(
             .singleOrNil()?
             .setVisibleWorkspace(Workspace.get(byName: monitor.visibleWorkspace))
     }
+    restoredFocusedWorkspace = world.focusedWorkspace
     _ = Workspace.get(byName: world.focusedWorkspace).focusWorkspace()
+}
+
+/// The startup refresh session takes focus from the macOS key window, which can be on another workspace,
+/// for example when the focused workspace was empty. Focus the restored workspace again after it.
+@MainActor func focusRestoredWorkspaceAfterStartup() {
+    guard let name = restoredFocusedWorkspace else { return }
+    restoredFocusedWorkspace = nil
+    _ = Workspace.get(byName: name).focusWorkspace()
 }
 
 /// The saved state of a window that AeroSpace hasn't registered since it started
@@ -107,7 +118,7 @@ private let persistedWorldFile = PersistedWorldFile(
 
 /// Windows that AeroSpace hasn't registered since it started are kept while their app runs,
 /// so that a second restart before they're registered doesn't lose them
-@MainActor func capturePersistedWorld(isProcessAlive: (Int32) -> Bool, bootTime: Int? = currentBootTime()) -> PersistedWorld {
+@MainActor func capturePersistedWorld(isProcessAlive: (Int32) -> Bool, bootSessionId: String? = currentBootSessionId()) -> PersistedWorld {
     windowsToRestore = windowsToRestore.filter { isProcessAlive($0.key.pid) }
     var windows = windowsToRestore
     for workspace in Workspace.all {
@@ -124,7 +135,7 @@ private let persistedWorldFile = PersistedWorldFile(
         }
     }
     return PersistedWorld(
-        bootTime: bootTime,
+        bootSessionId: bootSessionId,
         focusedWorkspace: globalFocus.workspace.name,
         monitors: Monitor.all
             .map { monitor in
@@ -150,8 +161,11 @@ extension Window {
     }
 }
 
-func currentBootTime() -> Int? {
-    var bootTime = timeval()
-    var size = MemoryLayout<timeval>.size
-    return unsafe sysctlbyname("kern.boottime", &bootTime, &size, nil, 0) == 0 ? Int(bootTime.tv_sec) : nil
+/// Unique per boot. Unlike kern.boottime, it doesn't move when the system clock is set
+func currentBootSessionId() -> String? {
+    var size = 0
+    if unsafe sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) != 0 || size == 0 { return nil }
+    var buffer = [CChar](repeating: 0, count: size)
+    if unsafe sysctlbyname("kern.bootsessionuuid", &buffer, &size, nil, 0) != 0 { return nil }
+    return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
 }

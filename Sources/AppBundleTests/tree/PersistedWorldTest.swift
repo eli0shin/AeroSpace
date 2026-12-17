@@ -19,9 +19,9 @@ struct PersistedWorldTest {
         #expect(b.focusWorkspace())
 
         assertEquals(
-            capturePersistedWorld(isProcessAlive: { _ in true }, bootTime: 42),
+            capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a"),
             PersistedWorld(
-                bootTime: 42,
+                bootSessionId: "boot-a",
                 focusedWorkspace: "b",
                 monitors: [PersistedMonitor(topLeftX: 0, topLeftY: 0, visibleWorkspace: "b")],
                 windows: [
@@ -40,11 +40,11 @@ struct PersistedWorldTest {
         TestWindow.new(id: 2, parent: b.floatingWindowsContainer)
         #expect(a.focusWorkspace())
         let file = PersistedWorldFile(url: try temporaryFileUrl())
-        try file.save(capturePersistedWorld(isProcessAlive: { _ in true }, bootTime: 42))
+        try file.save(capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a"))
 
         // AeroSpace restarts with an empty tree
         setUpWorkspacesForTests()
-        restorePersistedWorld(try #require(file.load(bootTime: 42)))
+        restorePersistedWorld(try #require(file.load(bootSessionId: "boot-a")))
 
         assertEquals(globalFocus.workspace.name, "a")
         assertEquals(mainMonitorInfo.visibleWorkspace.name, "a")
@@ -56,6 +56,26 @@ struct PersistedWorldTest {
             windowToRestore(pid: 0, windowId: 2, appBundleId: testAppBundleId),
             PersistedWindow(pid: 0, windowId: 2, appBundleId: testAppBundleId, workspace: "b", isFloating: true),
         )
+    }
+
+    @Test func testRestoredFocusedWorkspaceWinsOverTheMacosKeyWindow() {
+        // Before the restart, the focused workspace "a" was empty and the macOS key window was on "b"
+        let keyWindow = TestWindow.new(id: 1, parent: Workspace.get(byName: "b").rootTilingContainer)
+        restorePersistedWorld(PersistedWorld(bootSessionId: "boot-a", focusedWorkspace: "a", monitors: [], windows: []))
+        assertEquals(globalFocus.workspace.name, "a")
+
+        // The startup refresh session takes focus from the macOS key window
+        #expect(keyWindow.focusWindow())
+        assertEquals(globalFocus.workspace.name, "b")
+
+        focusRestoredWorkspaceAfterStartup()
+        assertEquals(globalFocus.workspace.name, "a")
+        assertEquals(mainMonitorInfo.visibleWorkspace.name, "a")
+    }
+
+    @Test func testCurrentBootSessionIdIsStable() {
+        assertNotNil(currentBootSessionId())
+        assertEquals(currentBootSessionId(), currentBootSessionId())
     }
 
     @Test func testWindowOpenedWhileAeroSpaceWasNotRunningIsNotRestored() {
@@ -83,7 +103,7 @@ struct PersistedWorldTest {
         let quit = PersistedWindow(pid: 8, windowId: 2, appBundleId: "quit", workspace: "b", isFloating: false)
         restorePersistedWorld(worldWithWindows([running, quit]))
 
-        assertEquals(capturePersistedWorld(isProcessAlive: { $0 == 7 }, bootTime: 42).windows, [running])
+        assertEquals(capturePersistedWorld(isProcessAlive: { $0 == 7 }, bootSessionId: "boot-a").windows, [running])
         assertNil(windowToRestore(pid: 8, windowId: 2, appBundleId: "quit"))
     }
 
@@ -94,7 +114,7 @@ struct PersistedWorldTest {
         TestWindow.new(id: 1, parent: Workspace.get(byName: "b").rootTilingContainer)
 
         assertEquals(
-            capturePersistedWorld(isProcessAlive: { _ in true }, bootTime: 42).windows,
+            capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a").windows,
             [PersistedWindow(pid: 0, windowId: 1, appBundleId: testAppBundleId, workspace: "b", isFloating: false)],
         )
     }
@@ -102,19 +122,19 @@ struct PersistedWorldTest {
     @Test func testFileFromAnotherBootIsIgnored() throws {
         let file = PersistedWorldFile(url: try temporaryFileUrl())
         try file.save(worldWithWindows([]))
-        assertNotNil(file.load(bootTime: 42))
-        assertNil(file.load(bootTime: 43))
+        assertNotNil(file.load(bootSessionId: "boot-a"))
+        assertNil(file.load(bootSessionId: "boot-b"))
     }
 
     @Test func testMissingOrCorruptFileIsIgnored() throws {
         let url = try temporaryFileUrl()
-        assertNil(PersistedWorldFile(url: url).load(bootTime: 42))
+        assertNil(PersistedWorldFile(url: url).load(bootSessionId: "boot-a"))
         try Data("{".utf8).write(to: url)
-        assertNil(PersistedWorldFile(url: url).load(bootTime: 42))
+        assertNil(PersistedWorldFile(url: url).load(bootSessionId: "boot-a"))
     }
 
     private func worldWithWindows(_ windows: [PersistedWindow]) -> PersistedWorld {
-        PersistedWorld(bootTime: 42, focusedWorkspace: "a", monitors: [], windows: windows)
+        PersistedWorld(bootSessionId: "boot-a", focusedWorkspace: "a", monitors: [], windows: windows)
     }
 }
 

@@ -88,6 +88,8 @@ extension CmdArgs {
                 command = TestNotCommand(args: self as! TestNotCmdArgs)
             case .triggerBinding:
                 command = TriggerBindingCommand(args: self as! TriggerBindingCmdArgs)
+            case .update:
+                command = UpdateCommand(args: self as! UpdateCmdArgs)
             case .volume:
                 command = VolumeCommand(args: self as! VolumeCmdArgs)
             case .workspace:

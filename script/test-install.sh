@@ -336,6 +336,110 @@ it_installs_a_given_version() {
     [[ $(app_version "$root/home/Applications/AeroSpace.app") == 9.9.9 ]] || fail 'not 9.9.9'
 }
 
+# The app's updates: stage <root> <release> <version> and swap <root> <release> <version>, as
+# InstalledRelease runs install.sh, with the download beside the app in <root>/stage.
+update() {
+    local mode=$1 root=$2 release=$3 version=$4
+    install "$root" "$release" AEROSPACE_UPDATE="$mode" AEROSPACE_VERSION="$version" AEROSPACE_STAGE_DIR="$root/stage"
+}
+
+it_stages_a_release_and_leaves_the_installed_app_alone() {
+    local root=$work/stage release=$work/stage-release
+    mkdir -p "$root/home/Applications" "$root/stage/9.9.7/AeroSpace.app" "$root/stage/.partial.left"
+    fake_app "$root/home/Applications" 9.9.8 "$same"
+    ditto "$(make_release 9.9.9 "$same")" "$release"
+    update stage "$root" "$release" 9.9.9 || fail "stage failed: $(cat "$root/out")"
+    [[ $(app_version "$root/stage/9.9.9/AeroSpace.app") == 9.9.9 ]] || fail 'staged nothing'
+    [[ $(app_version "$root/home/Applications/AeroSpace.app") == 9.9.8 ]] || fail 'touched the installed app'
+    [[ ! -e $root/stage/9.9.7 && ! -e $root/stage/.partial.left ]] || fail 'kept an older or unfinished download'
+    [[ -z $(find "$root/stage" -maxdepth 1 -name '.partial.*') ]] || fail 'left its partial folder'
+    [[ ! -e $root/home/.local/bin/aerospace ]] || fail 'linked the CLI'
+    said "$root" "Downloaded AeroSpace 9.9.9 to $root/stage/9.9.9." 'stage'
+
+    rm "$release/download/v9.9.9/aerospace-9.9.9-macos.dmg"
+    update stage "$root" "$release" 9.9.9 || fail "second stage failed: $(cat "$root/out")"
+    said "$root" 'AeroSpace 9.9.9 is downloaded already.' 'second stage'
+}
+
+it_stages_nothing_from_a_download_that_fails_its_checksum() {
+    local root=$work/stage-damaged release=$work/stage-damaged-release
+    ditto "$(make_release 9.9.9 "$same")" "$release"
+    printf '%064d  aerospace-9.9.9-macos.dmg\n' 0 > "$release/download/v9.9.9/aerospace-9.9.9-macos.dmg.sha256"
+    if update stage "$root" "$release" 9.9.9; then fail 'a damaged download staged'; fi
+    said "$root" "doesn't match its checksum" 'damaged'
+    [[ ! -e $root/stage/9.9.9 ]] || fail 'staged a damaged download'
+    [[ -z $(find "$root/stage" -maxdepth 1 -name '.partial.*') ]] || fail 'left its partial folder'
+}
+
+it_swaps_a_staged_release_in_and_passes_its_notes_on_stderr() {
+    local root=$work/swap release pid
+    mkdir -p "$root/home/Applications" "$root/old-apps"
+    fake_app "$root/home/Applications" 9.9.8 "$same"
+    fake_app "$root/old-apps" 9.9.8 "$same"
+    release=$(make_release 9.9.9 "$same")
+    update stage "$root" "$release" 9.9.9 || fail "stage failed: $(cat "$root/out")"
+    ln -s /bin/sleep "$root/aerospace-install-test-$$"
+    "$root/aerospace-install-test-$$" 60 &
+    pid=$!
+    install "$root" "$release" AEROSPACE_UPDATE=swap AEROSPACE_VERSION=9.9.9 AEROSPACE_STAGE_DIR="$root/stage" \
+        2> "$root/err" || { kill "$pid"; fail "swap failed: $(cat "$root/out")"; }
+    kill "$pid"
+    wait "$pid" 2> /dev/null || true
+    local app=$root/home/Applications/AeroSpace.app
+    [[ $(app_version "$app") == 9.9.9 ]] || fail 'not swapped in'
+    [[ ! -e $root/stage/9.9.9 ]] || fail 'kept the download'
+    [[ $(readlink "$root/home/.local/bin/aerospace") == "$app/Contents/Helpers/aerospace" ]] || fail 'no CLI link'
+    [[ $(readlink "$root/home/.local/share/fish/vendor_completions.d/aerospace.fish") == "$app/Contents/Resources/shell-completion/fish/aerospace.fish" ]] ||
+        fail 'no completion link'
+    [[ ! -e $root/old-apps/AeroSpace.app ]] || fail "left the fork's copy in Applications"
+    said "$root" "Removed the older copy at $root/old-apps/AeroSpace.app." 'swap'
+    not_said "$root" 'still running' 'swap'
+    not_said "$root" 'is not on PATH' 'swap'
+    not_said "$root" 'grant it once' 'swap'
+}
+
+it_says_on_stderr_that_a_swap_to_another_signature_needs_the_permission() {
+    local root=$work/swap-resign release
+    mkdir -p "$root/home/Applications"
+    fake_app "$root/home/Applications" 9.9.8 "$other"
+    release=$(make_release 9.9.9 "$same")
+    update stage "$root" "$release" 9.9.9 || fail "stage failed: $(cat "$root/out")"
+    mkdir -p "$root/home" "$root/old-apps"
+    env -i HOME="$root/home" TMPDIR="$root" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+        AEROSPACE_OLD_APP_DIR="$root/old-apps" AEROSPACE_CASKROOMS="$root/caskroom" AEROSPACE_BUNDLE_ID=$test_id \
+        AEROSPACE_UPDATE=swap AEROSPACE_VERSION=9.9.9 AEROSPACE_STAGE_DIR="$root/stage" \
+        bash "$script" > "$root/stdout" 2> "$root/stderr" || fail "swap failed: $(cat "$root/stderr")"
+    grep -Fq 'grant it once' "$root/stderr" || fail "the swap didn't say on stderr to grant the permission: $(cat "$root/stderr")"
+    ! grep -Fq 'grant it once' "$root/stdout" || fail 'the swap said it on stdout'
+}
+
+it_swaps_only_a_validly_signed_download_of_that_version() {
+    local root=$work/swap-missing release
+    mkdir -p "$root/home/Applications"
+    fake_app "$root/home/Applications" 9.9.8 "$same"
+    release=$(make_release 9.9.9 "$same")
+    if update swap "$root" "$release" 9.9.9; then fail 'swapped in nothing'; fi
+    said "$root" "isn't a validly signed AeroSpace 9.9.9; download it again" 'missing'
+
+    update stage "$root" "$release" 9.9.9 || fail "stage failed: $(cat "$root/out")"
+    echo tampered >> "$root/stage/9.9.9/AeroSpace.app/Contents/Resources/man/man1/aerospace.1"
+    if update swap "$root" "$release" 9.9.9; then fail 'swapped in a tampered download'; fi
+    [[ $(app_version "$root/home/Applications/AeroSpace.app") == 9.9.8 ]] || fail 'replaced the installed app'
+}
+
+it_needs_a_version_and_a_folder_to_update_and_a_mac_to_do_it_on() {
+    local root=$work/update-args release
+    release=$(make_release 9.9.9 "$same")
+    if install "$root" "$release" AEROSPACE_UPDATE=stage; then fail 'staged without a version'; fi
+    said "$root" 'AEROSPACE_UPDATE=stage needs AEROSPACE_VERSION and AEROSPACE_STAGE_DIR' 'no version'
+    if install "$root" "$release" AEROSPACE_UPDATE=bogus; then fail 'ran an unknown mode'; fi
+    said "$root" 'AEROSPACE_UPDATE is "bogus": stage, swap or unset' 'unknown mode'
+    if TEST_PATH=$(machine "$root" Linux x86_64 0) update stage "$root" "$release" 9.9.9; then
+        fail 'staged on Linux'
+    fi
+    said "$root" "can't stage an update on Linux/x86_64" 'linux'
+}
+
 run it_installs_the_latest_release_and_links_the_cli_man_pages_and_completions
 run it_updates_an_older_install_and_keeps_the_permission_of_the_same_signature
 run it_keeps_the_completions_linked_through_an_update_and_leaves_files_of_elis_own
@@ -350,4 +454,10 @@ run it_says_which_aerospace_comes_first_on_path
 run it_skips_other_machines_installing_nothing_and_succeeds
 run it_installs_from_a_shell_under_rosetta
 run it_installs_a_given_version
+run it_stages_a_release_and_leaves_the_installed_app_alone
+run it_stages_nothing_from_a_download_that_fails_its_checksum
+run it_swaps_a_staged_release_in_and_passes_its_notes_on_stderr
+run it_says_on_stderr_that_a_swap_to_another_signature_needs_the_permission
+run it_swaps_only_a_validly_signed_download_of_that_version
+run it_needs_a_version_and_a_folder_to_update_and_a_mac_to_do_it_on
 echo "test-install: $passed passed"

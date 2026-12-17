@@ -1,0 +1,49 @@
+= aerospace-update(1)
+include::util/man-attributes.adoc[]
+:manname: aerospace-update
+// tag::purpose[]
+:manpurpose: Update AeroSpace to its latest release and restart it
+// end::purpose[]
+
+// =========================================================== Synopsis
+== Synopsis
+[verse]
+// tag::synopsis[]
+aerospace update [-h|--help]
+
+// end::synopsis[]
+
+// =========================================================== Description
+== Description
+
+// tag::body[]
+{manpurpose}.
+
+An installed release of AeroSpace checks for a newer release when it starts, every hour and when the Mac wakes,
+and downloads it in the background.
+The menu bar menu then says the new version is ready and offers to restart to update.
+AeroSpace never restarts on its own: `update` does what the menu's *Restart to update* does.
+
+`update` checks for the latest release first, since one may have come out after the last check.
+It downloads it unless that's done already, swaps it in for `~/Applications/AeroSpace.app`,
+and restarts AeroSpace on it once it has answered.
+When the check fails, or the latest release's download isn't up yet, it installs what's downloaded already, if anything.
+When AeroSpace is the latest release, it says so and does nothing.
+
+A build that isn't an installed release (a debug build, or one built from sources) never checks or updates,
+and `update` says so.
+
+// =========================================================== Options
+include::util/conditional-options-header.adoc[]
+
+-h, --help:: Print help
+
+include::util/conditional-exit-code-header.adoc[]
+
+0:: AeroSpace is up to date, or it's restarting on the update.
+non-zero exit code:: Nothing was updated: the check or the download failed, or this build doesn't update itself.
+
+// end::body[]
+
+// =========================================================== Footer
+include::util/man-footer.adoc[]

@@ -302,6 +302,13 @@ include::aerospace-true.adoc[tags=synopsis]
 include::aerospace-true.adoc[tags=purpose]
 include::aerospace-true.adoc[tags=body]
 
+== update
+----
+include::aerospace-update.adoc[tags=synopsis]
+----
+include::aerospace-update.adoc[tags=purpose]
+include::aerospace-update.adoc[tags=body]
+
 == volume
 ----
 include::./aerospace-volume.adoc[tags=synopsis]

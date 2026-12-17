@@ -78,7 +78,8 @@ Each release has:
   `Contents/MacOS` because `aerospace` and `AeroSpace` are one name on a case-insensitive volume;
 - `Contents/Resources/man/man1/*.1`, the man pages, and `Contents/Resources/shell-completion/`
   (`bash/aerospace`, `zsh/_aerospace`, `fish/aerospace.fish`);
-- `Contents/Resources/LICENSE.txt` and `Contents/Resources/legal/`, the licenses.
+- `Contents/Resources/LICENSE.txt` and `Contents/Resources/legal/`, the licenses;
+- `Contents/Resources/install.sh`, the installer the app runs for its own updates ([Updates](#updates)).
 
 It's built for Apple silicon only (`build-release.sh --arch arm64`), the app keeps upstream's
 bundle identifier `bobko.aerospace` and name, and its minimum macOS is upstream's (`versions.sh`),
@@ -195,7 +196,8 @@ curl -fsSL https://raw.githubusercontent.com/eli0shin/AeroSpace/main/install.sh 
 8. When the signature differs from the one it replaced (the first install of the fork, or an ad
    hoc build), says to grant the Accessibility permission once, and how.
 9. Never quits or restarts a running AeroSpace: when one is running, it says it's still the
-   version it started with, and to quit it and open the new one.
+   version it started with, and to quit it and open the new one. An installed release restarts
+   itself on an update only when asked ([Updates](#updates)).
 
 It's safe to run again: the same version already installed and validly signed is left alone (the
 links and the notes are redone). `AEROSPACE_APP_DIR`, `AEROSPACE_BIN_DIR`, `AEROSPACE_MAN_DIR` and
@@ -203,6 +205,69 @@ links and the notes are redone). `AEROSPACE_APP_DIR`, `AEROSPACE_BIN_DIR`, `AERO
 `AEROSPACE_RELEASE_URL` and `AEROSPACE_DOWNLOAD_URL` point it at another server, `file://`
 included. `script/test-install.sh`, which `./test.sh` runs, tests it against releases it makes
 with stand-in apps.
+
+### Updates
+
+An installed AeroSpace updates itself the way Horde does (Horde's `docs/release.md` "Updates"),
+with the `install.sh` its release carries in `Contents/Resources`. The app runs it (the script read
+first, since a swap removes the app it's in) with `AEROSPACE_UPDATE` set to one of two modes,
+which leave out the install's notes about `PATH` and a running AeroSpace:
+
+- `stage` downloads `AEROSPACE_VERSION` and checks it exactly as an install does (checksum,
+  bundle identifier, version, signature) into
+  `~/Library/Application Support/bobko.aerospace/update/<version>/AeroSpace.app`
+  (`AEROSPACE_STAGE_DIR`), and leaves the installed app alone. It writes into a hidden partial
+  folder first and renames it into place, and removes older and unfinished downloads.
+- `swap` checks the download's signature and version again and swaps it in for
+  `~/Applications/AeroSpace.app` as an install does, wherever the running copy is, then links the
+  CLI and man pages and removes a copy of the fork in `/Applications`. Its notes (a copy it had to
+  leave, Homebrew's cask, the Accessibility permission) go to stderr: `aerospace update` prints
+  them, and the menu's restart records them in the decision log.
+
+**Which builds update.** Only an installed release: a release build (its version a plain `x.y.z`,
+not `0.0.0-SNAPSHOT`) running from an `AeroSpace.app` that carries `install.sh`. A debug build
+(`./run-debug.sh`, Xcode), a build from sources (`./build-release.sh`, `install-from-sources.sh`)
+and an AeroSpace started with `--read-only` never check, and `aerospace update` says why.
+
+**Checks.** The app checks `releases/latest` when it starts (once it has the Accessibility
+permission and has read the config), then every hour, looking at the clock every 30 s. It also
+checks at the first look after the Mac wakes: the clock that stops during sleep fell behind the
+one that doesn't. The request carries the GitHub CLI's token when `gh` is installed and logged in
+(`gh auth token --hostname github.com`, given 5 s, looked for on `PATH` and where Homebrew, mise,
+Nix and `~/.local/bin` put it, since an app started at login has launchd's `PATH`). Only
+`https://api.github.com/` gets the token, which goes to no process's arguments, no log and no disk;
+a token GitHub refuses is dropped and the request made again without it, as `install.sh` does.
+A check whose request never left the Mac (no network, no DNS, nothing answered) is tried again at
+each look, so it runs as soon as the network is back, and is recorded once in the decision log;
+nothing is shown. `AEROSPACE_RELEASE_URL` points the check at another server, `file://` included.
+
+**Downloads.** When the latest release is newer than the running version and its `.dmg` and
+`.sha256` are up, the app stages it in the background without asking. Once it's downloaded and
+checked, the menu bar menu says **AeroSpace <version> is ready** under the version line, with a
+**Restart to update** button. A download staged by an earlier run is ready at startup. Failures of
+background checks and downloads only go to the decision log.
+
+**Restart to update** (the menu's button, or `aerospace update` from the command line) checks for
+the latest release first, since one may have come out after the download that's ready; the menu
+says "Checking for updates…", then "Downloading AeroSpace <version>…" when there's a newer one to
+download. When the check fails, the latest release's download isn't up yet, or the newer download
+fails, it installs the download that's ready, and says so. With nothing newer, `aerospace update`
+says AeroSpace is up to date. Then it swaps the version in (`swap`), and AeroSpace restarts on it:
+a small shell waits for this AeroSpace to end, then opens `~/Applications/AeroSpace.app` with
+`open`, with the flags this one started with (`--config-path`), so launchd starts it as it does
+from the Dock and macOS checks the Accessibility permission against AeroSpace itself. AeroSpace
+then quits as the menu's Quit does; the new one puts the windows back on their workspaces
+(`restorePersistedWorldAtStartup`). `aerospace update` restarts AeroSpace once its answer is sent,
+so the CLI prints what happened. A failure shows in the menu as "Can't update: <why>", and
+`aerospace update` prints it and exits non-zero.
+
+AeroSpace never restarts on its own, as Horde doesn't. Every step (each check and what it decided,
+downloads, the restart) is recorded in the decision log as an `update` entry
+(`dev-docs/decision-log.md`).
+
+The Accessibility permission survives an update signed with the same Developer ID. An ad hoc
+release (one made before the signing secrets were set) is a new signature each time, so after such
+an update macOS asks for the permission again, as AeroSpace does at any start without it.
 
 ## Left for Eli
 

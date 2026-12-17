@@ -172,6 +172,8 @@ cp .man/*.1 "$app/Contents/Resources/man/man1/"
 ditto .shell-completion "$app/Contents/Resources/shell-completion"
 ditto legal "$app/Contents/Resources/legal"
 cp LICENSE.txt "$app/Contents/Resources/LICENSE.txt"
+# The app updates itself with the installer it was released with (dev-docs/release.md "Updates").
+cp install.sh "$app/Contents/Resources/install.sh"
 
 step "signing AeroSpace.app ($identity)"
 xattr -cr "$app"
@@ -230,7 +232,7 @@ for code in "$inside/Contents/MacOS/AeroSpace" "$inside/Contents/Helpers/aerospa
     archs=$(lipo -archs "$code")
     [[ $archs == arm64 ]] || fail "$(basename "$code") is \"$archs\", not arm64 alone"
 done
-for file in Info.plist Resources/default-config.toml Resources/LICENSE.txt Resources/legal/third-party-license \
+for file in Info.plist Resources/default-config.toml Resources/LICENSE.txt Resources/legal/third-party-license Resources/install.sh \
     Resources/man/man1/aerospace.1 Resources/shell-completion/zsh/_aerospace \
     Resources/shell-completion/bash/aerospace Resources/shell-completion/fish/aerospace.fish; do
     [[ -e $inside/Contents/$file ]] || fail "the app has no Contents/$file"

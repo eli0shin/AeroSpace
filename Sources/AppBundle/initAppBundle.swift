@@ -8,6 +8,15 @@ import Foundation
         unsafe _isCli = false
         unsafe _isUnitTest = false
         initServerArgs()
+        if !serverArgs.isReadOnly {
+            startDecisionLog()
+            recordDecision("start", [
+                "version": .string("\(aeroSpaceAppVersion) \(gitHash)"),
+                "isDebugBuild": .bool(isDebug),
+                "pid": .int(Int(myPid)),
+                "macOS": .string(ProcessInfo.processInfo.operatingSystemVersionString),
+            ])
+        }
         await waitForAccessibilityPermission_nonCancellable()
         // The default is 6 seconds. Change it to 1 second
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)

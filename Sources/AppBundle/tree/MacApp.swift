@@ -116,7 +116,10 @@ final class MacApp: AbstractApp {
         guard let nativeWindowId = nativeWindowId(of: windowId) else { return }
         _ = withWindowAsync(windowId, .cancellable) { [windows] window, job in
             guard let closeButton = window.getIndividual(Ax.closeButtonAttr).valueOrNil() else { return }
-            if AXUIElementPerformAction(closeButton.cast, kAXPressAction as CFString) == .success {
+            let start = ContinuousClock.now
+            let error = AXUIElementPerformAction(closeButton.cast, kAXPressAction as CFString)
+            recordAxCallIfSlow("perform AXPress on the close button", since: start, error)
+            if error == .success {
                 windows.threadGuarded.removeValue(forKey: nativeWindowId)
             }
         }
@@ -148,6 +151,7 @@ final class MacApp: AbstractApp {
         if (!NSScreen.screensHaveSeparateSpaces || globalUnsortedMonitorInfos.count == 1) &&
             (lastFocusedNativeWindowOpaqueId == windowId || windowsCount == 1)
         {
+            recordNativeFocusRequest(windowId, method: "activate the app (its last focused window is this one)")
             if #available(macOS 14, *) {
                 nsApp.activate()
             } else {
@@ -155,10 +159,13 @@ final class MacApp: AbstractApp {
                 nsApp.activate(options: .activateIgnoringOtherApps)
             }
         } else {
+            recordNativeFocusRequest(windowId, method: "raise the window and activate the app")
             MacApp.focusJob = withWindowAsync(windowId, .cancellable) { [nsApp] window, job in
                 // Raise firstly to make sure that by the time we activate the app, the window would be already on top
                 window.set(Ax.isMainAttr, true)
-                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                let start = ContinuousClock.now
+                let error = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                recordAxCallIfSlow("perform AXRaise", since: start, error)
                 if #available(macOS 14, *) {
                     nsApp.activate()
                 } else {
@@ -167,6 +174,13 @@ final class MacApp: AbstractApp {
                 }
             }
         }
+    }
+
+    @MainActor private func recordNativeFocusRequest(_ windowId: OpaqueWindowId, method: String) {
+        recordDecision("native-focus-request", [
+            "window": decisionLogWindowValue(windowId, self),
+            "method": .string(method),
+        ])
     }
 
     func setAxFrame(_ windowId: OpaqueWindowId, _ topLeft: Point?, _ size: CGSize?) {

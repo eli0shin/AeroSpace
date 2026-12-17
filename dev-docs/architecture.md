@@ -69,3 +69,10 @@ todo
 todo
 
 ../Sources/AppBundle/layout/
+
+## Decision log subsystem
+
+AeroSpace always records what it did and why to `~/Library/Logs/AeroSpace/decision-log/`.
+See [decision-log.md](./decision-log.md) for the format and how to read it.
+
+../Sources/AppBundle/decisionLog/

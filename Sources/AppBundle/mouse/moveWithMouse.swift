@@ -8,19 +8,20 @@ func movedObs(_: AXObserver, ax: AXUIElement, notif: CFString, _: UnsafeMutableR
     let nativeWindowId = ax.containingNativeWindowId().valueOrNil()
     let notif = notif as String
     let pid = axTaskLocalAppThreadToken.orDie().pid
+    let trigger = "\(axTaskLocalAppThreadToken.orDie().idForDebug) window \(nativeWindowId.map(String.init) ?? "nil")"
     Task.startUnstructured { @MainActor in
         guard let token: RunSessionGuard = .isServerEnabled else { return }
         guard let nativeWindowId,
               let window = Window.get(byNativeId: nativeWindowId, pid: pid),
               try await isManipulatedWithMouse(window)
         else {
-            scheduleCancellableCompleteRefreshSession(.ax(notif))
+            scheduleCancellableCompleteRefreshSession(.ax(notif), trigger: trigger)
             return
         }
         moveWithMouseTask?.cancel()
         moveWithMouseTask = Task.startUnstructured {
             try checkCancellation(.cancellable)
-            try await runLightSession(.ax(notif), token) {
+            try await runLightSession(.ax(notif), trigger: trigger, token) {
                 try await moveWithMouse(window)
             }
         }

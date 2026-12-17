@@ -2,9 +2,22 @@ import Common
 import Foundation
 
 extension WorkspacesContainer {
-    @MainActor func setVisibleWorkspace(_ workspace: Workspace) -> Bool {
-        if !bindWorkspace(workspace) { return false }
+    @MainActor func setVisibleWorkspace(_ workspace: Workspace, fileId: MyFileId = #myFileId) -> Bool {
+        let monitor = (parent as? Monitor)?.info.decisionLogValue ?? .null
+        if !bindWorkspace(workspace) {
+            recordDecision("visible-workspace-refused", [
+                "monitor": monitor,
+                "workspace": .string(workspace.name),
+                "reason": "the workspace is assigned to another monitor",
+            ], at: fileId)
+            return false
+        }
         if visibleWorkspaceNameOrStale == workspace.name { return true }
+        recordDecision("visible-workspace", [
+            "monitor": monitor,
+            "from": .string(visibleWorkspaceNameOrStale),
+            "to": .string(workspace.name),
+        ], at: fileId)
         prevVisibleWorkspaceName = visibleWorkspaceNameOrStale
         visibleWorkspaceNameOrStale = workspace.name
         return true

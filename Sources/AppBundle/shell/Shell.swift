@@ -99,10 +99,16 @@ extension Shell where T == any Command {
     @MainActor func run(_ env: CmdEnv, _ io: CmdIo) async -> Int32ExitCode {
         switch self {
             case .cmd(let command):
-                let exitCode = Int32ExitCode(rawValue: await command.run(env, io).rawValue)
-                if command.shouldResetClosedWindowsCache { resetClosedWindowsCache() }
-                await refreshModel_nonCancellable()
-                return exitCode
+                // Changes made before the command (e.g. by the command that triggered this callback) are attributed outside it
+                recordDecisionLogCheckpoint()
+                return await withDecisionLogCommand(command.args.description) {
+                    let start = ContinuousClock.now
+                    let exitCode = Int32ExitCode(rawValue: await command.run(env, io).rawValue)
+                    if command.shouldResetClosedWindowsCache { resetClosedWindowsCache() }
+                    await refreshModel_nonCancellable()
+                    recordDecision("command", ["exitCode": .int(Int(exitCode.rawValue)), "ms": .double(start.duration(to: .now).milliseconds)])
+                    return exitCode
+                }
             case .and(let commands): return await runShellAnd(commands, env, io)
             case .empty: return Int32ExitCode(rawValue: EXIT_CODE_ZERO)
             case .or(let commands): return await runShellOr(commands, env, io)

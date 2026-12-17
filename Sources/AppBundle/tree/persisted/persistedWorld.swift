@@ -71,8 +71,21 @@ private let persistedWorldFile = PersistedWorldFile(
 
 @MainActor func restorePersistedWorldAtStartup() {
     if isUnitTest { return }
-    guard let world = persistedWorldFile.load() else { return }
+    guard let world = persistedWorldFile.load() else {
+        recordDecision("restore", [
+            "file": .string(persistedWorldFile.url.path),
+            "decision": "nothing restored: the file is missing, unreadable, or from before the last boot",
+        ])
+        return
+    }
     lastSavedWorld = world
+    recordDecision("restore", [
+        "file": .string(persistedWorldFile.url.path),
+        "decision": "restoring the workspaces saved before the restart",
+        "focusedWorkspace": .string(world.focusedWorkspace),
+        "monitors": .array(world.monitors.map { .string("\(Int($0.topLeftX)),\(Int($0.topLeftY)): \($0.visibleWorkspace)") }),
+        "windows": .int(world.windows.count),
+    ])
     restorePersistedWorld(world)
 }
 
@@ -95,6 +108,10 @@ private let persistedWorldFile = PersistedWorldFile(
     guard let name = restoredFocusedWorkspace else { return }
     restoredFocusedWorkspace = nil
     if globalFocus.workspace.name == name { return }
+    recordDecision("restore", [
+        "decision": "focusing the restored workspace again: the startup refresh took focus from macOS's key window on another workspace",
+        "focusedWorkspace": .string(name),
+    ])
     _ = Workspace.get(byName: name).focusWorkspace()
 }
 

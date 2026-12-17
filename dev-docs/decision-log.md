@@ -1,0 +1,117 @@
+# Decision log
+
+AeroSpace always records what it did and why, so a workspace jump or a focus change can be explained after it happened,
+without reproducing it and without polling `aerospace`.
+
+## Where
+
+```
+~/Library/Logs/AeroSpace/decision-log/<local start time>-pid<pid>.jsonl
+```
+
+- A new file is started when AeroSpace starts and every 16 MB. The name is the local time the file was started, so the
+  file covering a moment is the last one whose name is earlier than that moment.
+- Files older than 14 days are deleted, then the oldest files until the directory is under 512 MB.
+- Recording is on in every build, release and debug, except `--read-only`. Unit tests record in memory only.
+- Entries reach the file within milliseconds and are flushed when AeroSpace quits or dies, so the record survives a crash.
+
+## Reading a time range
+
+One JSON object per line. `t` is the local time with milliseconds and the UTC offset, so string comparison selects a range
+(within one UTC offset):
+
+```sh
+cat ~/Library/Logs/AeroSpace/decision-log/*.jsonl |
+    jq -c 'select(.t >= "2026-12-16T15:38" and .t < "2026-12-16T15:42")'
+```
+
+Only the decisions (without sessions and AX timings):
+
+```sh
+cat ~/Library/Logs/AeroSpace/decision-log/*.jsonl |
+    jq -c 'select(.t >= "2026-12-16T15:38" and .t < "2026-12-16T15:42")
+           | select(.kind | IN("focus", "visible-workspace", "native-focus", "state", "window-moved", "window-registered", "window-dropped"))'
+```
+
+Everything that happened in one refresh session: `jq -c 'select(.session == 1234)'`.
+
+## Fields on every entry
+
+| Field     | Meaning                                                                                                            |
+|-----------|--------------------------------------------------------------------------------------------------------------------|
+| `t`       | When it was recorded, local time                                                                                   |
+| `kind`    | What happened (see below)                                                                                          |
+| `session` | The refresh session it happened in. Numbers restart at 1 when AeroSpace restarts                                   |
+| `cause`   | What started that session (see Causes)                                                                             |
+| `command` | The AeroSpace command that was running, if any. Nested commands (callbacks) are joined with ` > `                  |
+| `at`      | The code that made the decision, `file.swift:line function`, for the internal steps (see Internal steps)           |
+
+Windows are written as `{"id": <window id>, "app": "<bundle id, or app name>"}`. Window titles are never recorded.
+
+## Kinds
+
+| Kind                        | Recorded when                                                                                                                                                                                                                                                                                    |
+|-----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `start`, `stop`             | AeroSpace started (version, pid, macOS) or is quitting or dying                                                                                                                                                                                                                                  |
+| `focus`                     | AeroSpace's focus changed: `from` and `to` (workspace and window), `at`                                                                                                                                                                                                                          |
+| `visible-workspace`         | A monitor's visible workspace changed: `monitor`, `from`, `to`, `at`                                                                                                                                                                                                                             |
+| `visible-workspace-refused` | A workspace couldn't be shown on a monitor because it is assigned to another one                                                                                                                                                                                                                 |
+| `state`                     | What AeroSpace believes changed since the last checkpoint: `before` and `after`, each with the focused workspace and window and every monitor with its visible workspace. Checkpoints are taken after every command and at the end of every session, so any change shows up, whatever made it |
+| `native-focus`              | What macOS reported as the focused window (`frontmostApp`, `macosFocusedWindow`) and what AeroSpace did with it (`decision`), next to AeroSpace's own focus at that moment (`aerospaceFocus`). Consecutive identical reports are recorded once; once macOS and AeroSpace agree again, the next disagreement is recorded even if it repeats an earlier one |
+| `native-focus-request`      | AeroSpace asked macOS to focus a window, and how (`method`)                                                                                                                                                                                                                                      |
+| `window-registered`         | AeroSpace started managing a window: the `workspace` it was put on and the `reason` for that workspace                                                                                                                                                                                           |
+| `restore`                   | At startup: whether AeroSpace restored the workspaces saved before it stopped (`focusedWorkspace`, each monitor's visible workspace, how many `windows`), or why not. Recorded again if it has to focus the restored workspace a second time after the startup refresh                          |
+| `window-not-registered`     | A window was seen but the app didn't answer in time; it is retried later                                                                                                                                                                                                                         |
+| `window-dropped`            | AeroSpace stopped managing a window: the `workspace` it was on, whether the app had quit, `at`                                                                                                                                                                                                   |
+| `window-moved`              | A window is on a different workspace (or minimized, or a popup) than at the last checkpoint                                                                                                                                                                                                      |
+| `apps-timed-out`            | Apps that didn't answer when AeroSpace listed their windows; their windows are kept as they are                                                                                                                                                                                                  |
+| `ax`                        | An accessibility call (attribute reads and writes, notification subscriptions, actions) that timed out (1 s limit) or took longer than 200 ms: `app`, `call`, `ms`, `result`. These show which apps were slow when the CPU is starved                                                                                                                              |
+| `command`                   | An AeroSpace command finished: `exitCode`, `ms`. Commands from the CLI, hotkeys and callbacks are all recorded, so outside scripts polling `aerospace` show up here                                                                                                                              |
+| `session`                   | A refresh session ended: `type`, `ms` (how long it took), `outcome` (`ok`, `cancelled`), and for heavy sessions `triggers` and `waitedMs` (see Sessions)                                                                                                                                         |
+| `entries-dropped`           | The writer fell behind and dropped `count` entries                                                                                                                                                                                                                                              |
+
+## Sessions
+
+All of AeroSpace's work happens in refresh sessions.
+
+- A **light session** runs a command from a hotkey, the CLI or the menu bar, or handles a mouse action.
+- A **heavy session** re-reads macOS's state: the focused window, every app's windows, the monitors. Triggers that arrive
+  while one is pending are merged into a single heavy session. Its `session` entry lists every trigger it handled with a
+  count, and `waitedMs`, how long the earliest of them waited. A long wait or a long `ms` means AeroSpace was starved.
+
+## Causes
+
+`cause` is the session's trigger, followed by the app or binding when known:
+
+| Cause                                    | Meaning                                                                                                                        |
+|------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------|
+| `hotkeyBinding alt-3 (mode main)`        | A hotkey; the `command` field says what it ran                                                                                 |
+| `socketServer: workspace 3`              | The `aerospace` CLI                                                                                                            |
+| `globalObserver(<notification>) <app>`   | A macOS workspace notification, e.g. `NSWorkspaceDidActivateApplicationNotification` with the app that was activated            |
+| `ax(<notification>) <app> [window <id>]` | An accessibility notification from an app, e.g. `AXFocusedWindowChanged`, `AXWindowCreated`, `AXUIElementDestroyed`, `AXMoved` |
+| `globalObserverLeftMouseUp`              | A mouse click                                                                                                                  |
+| `focusFollowsMouse`, `menuBarButton`, `configAutoReload`, `resetManipulatedWithMouse`, `startup` | As named                                                               |
+
+## Internal steps
+
+`at` names the code that made a decision that no command asked for. The ones that change focus or the visible workspace:
+
+| `at` function                                 | Meaning                                                                                                                                      |
+|-----------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| `updateFocusCache(_:)`                        | AeroSpace took the window macOS reported as focused as its own focus. The `native-focus` entry just before it has the report                 |
+| `garbageCollect(skipClosedWindowsCache:fileId:)` | A window went away and AeroSpace focused its workspace                                                                                    |
+| `refresh()` (on `window-dropped`)             | The window was missing from its app's window list while the app answered                                                                     |
+| `getVisibleWorkspaceOrCreate(parent:)`        | The monitor's visible workspace no longer existed there, so AeroSpace showed a stub (often empty) workspace                                  |
+| `restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow:)` | A window that closed recently came back (e.g. after the screen was locked) and AeroSpace restored the layout from before it closed |
+| `restorePersistedWorld(_:)`, `focusRestoredWorkspaceAfterStartup()` | AeroSpace started and restored the visible and focused workspaces saved before it stopped (see the `restore` entry). Windows put back on their saved workspace have a `window-registered` entry with the reason "restored after an AeroSpace restart" |
+| A command's `run` function                    | The command named in `command`                                                                                                               |
+
+## Explaining a jump
+
+1. Find the `state` entry whose `after.focusedWorkspace` (or a monitor's `visibleWorkspace`) is the workspace Eli ended up
+   on, near the time he gave. `before` is what AeroSpace believed before.
+2. The `focus` and `visible-workspace` entries just before it, with the same `session`, say which step changed it (`at`,
+   `command`).
+3. The session's `cause`, and its `session` entry's `triggers`, say what started it. A `native-focus` entry with
+   `adopting` means AeroSpace followed macOS; compare its `macosFocusedWindow` with `aerospaceFocus`.
+4. `ax` and `session` entries around it show whether apps were slow and how long sessions took.

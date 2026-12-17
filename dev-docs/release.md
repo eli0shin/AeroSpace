@@ -87,9 +87,12 @@ so it stays a drop-in replacement: the same app, the same `aerospace` command, t
 `script/release-macos.sh` builds it: `build-release.sh` (which checks the binaries, their
 libraries and their commit) signed ad hoc, then the CLI, man pages, completions and licenses are
 put in the app and everything is signed again with the hardened runtime, inside out. Every check a
-download gets is then run on the mounted `.dmg`: the signature, arm64 alone, the files, the stapled
-ticket, and that the app's `Info.plist`, the app's own `--version` and the CLI's `--version`
-report the version being released and the commit.
+download gets is then run on the mounted `.dmg`: the signature, arm64 alone, the files and the
+stapled ticket. The app is then copied off it as `install.sh` copies it, and the `.dmg` detached,
+before that copy's `Info.plist`, the app's own `--version` and the CLI's `--version` must report the
+version being released and the commit: a program run from the mounted `.dmg` leaves it busy for a
+moment, and the detach failed v1.0.0's release. A detach that's refused anyway doesn't fail the
+release: the cleanup forces it, and the `.dmg` is mounted read-only, so that can't change it.
 
 **Entitlements:** `resources/AeroSpace.entitlements` as upstream has it (no sandbox), and nothing
 for the hardened runtime: AeroSpace uses the Accessibility API, which is a permission, not an

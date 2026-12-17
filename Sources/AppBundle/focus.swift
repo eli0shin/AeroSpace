@@ -68,7 +68,9 @@ private struct FrozenFocus: AeroAny, Equatable, Sendable {
         oldFocus.windowOrNil?.markAsMostRecentChild()
     }
 
-    recordDecision("focus", ["from": oldFocus.decisionLogValue, "to": newFocus.decisionLogValue], at: fileId)
+    if oldFocus != newFocus {
+        recordDecision("focus", ["from": oldFocus.decisionLogValue, "to": newFocus.decisionLogValue], at: fileId)
+    }
     _focus = newFocus.frozen
     let status = newFocus.workspace.workspaceMonitorInfo.setVisibleWorkspace(newFocus.workspace, fileId: fileId)
 

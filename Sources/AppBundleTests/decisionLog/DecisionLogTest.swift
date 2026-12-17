@@ -51,6 +51,21 @@ struct DecisionLogTest {
         assertEquals(session["session"], focus["session"])
     }
 
+    @Test func testStateChangeIsAttributedToTheCommandThatMadeItNotToItsCallback() async throws {
+        config.onFocusChanged = .cmd(parseCommand(["true"]).cmdOrDie)
+        assertTrue(Workspace.get(byName: "a").focusWorkspace())
+        await refreshModel_nonCancellable() // So that the move to b counts as a focus change and runs the callback
+        clearEntries()
+
+        try await withDecisionLogSession(.light, .hotkeyBinding) {
+            _ = await parseCommand("workspace b").cmdOrDie.run(.defaultEnv, .emptyStdin)
+        }
+
+        let state = try #require(entries(kind: "state").singleOrNil())
+        assertEquals(state["command"], "workspace b")
+        assertEquals(entries(kind: "command").map { $0["command"] }, ["workspace b > true", "workspace b"])
+    }
+
     @Test func testFocusChangeReportedByMacosNamesItsCause() async throws {
         let windowA = TestWindow.new(id: 1001, parent: Workspace.get(byName: "a").rootTilingContainer)
         let windowB = TestWindow.new(id: 1002, parent: Workspace.get(byName: "b").rootTilingContainer)
@@ -116,6 +131,16 @@ struct DecisionLogTest {
         let reports = entries(kind: "native-focus")
         assertEquals(reports.map { $0["decision"] }, ["ignored: same window as the last report", "ignored: same window as the last report"])
         assertEquals(reports.map { $0["aerospaceFocus"]?["window"]?["id"] }, [1002, 1002])
+    }
+
+    @Test func testFocusThatResolvesToTheSameWindowIsNotRecorded() {
+        let window = TestWindow.new(id: 1001, parent: Workspace.get(byName: "a").rootTilingContainer)
+        assertTrue(Workspace.get(byName: "a").focusWorkspace()) // resolves to window 1001, the most recent window
+        clearEntries()
+
+        assertTrue(window.focusWindow())
+
+        assertTrue(entries(kind: "focus").isEmpty)
     }
 
     @Test func testWindowMovedByCommandIsRecorded() async throws {

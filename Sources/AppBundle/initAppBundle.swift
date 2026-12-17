@@ -29,6 +29,7 @@ import Foundation
                 .min()?
                 .focusWorkspace()
         }
+        restorePersistedWorldAtStartup()
         await runHeavyCompleteRefreshSession(
             .startup,
             // It's important for the first initialization to be non cancellable
@@ -37,6 +38,7 @@ import Foundation
             layoutWorkspaces: false,
         )
         try await runLightSession(.startup, .forceRun) {
+            focusRestoredWorkspaceAfterStartup()
             smartLayoutAtStartup()
             _ = await config.afterStartupCommand.run(.defaultEnv, .emptyStdin)
         }

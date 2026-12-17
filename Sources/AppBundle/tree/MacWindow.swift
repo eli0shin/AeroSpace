@@ -65,10 +65,10 @@ final class MacWindow: Window {
                 restored != nil
                     ? "restored after an AeroSpace restart: the workspace it was on before"
                     : isRestoredFromClosedWindowsCache
-                    ? "the window was closed recently: AeroSpace restored the layout from before it closed"
-                    : isStartup
-                    ? "startup: the visible workspace of the monitor the window is on"
-                    : "new window: the focused workspace",
+                        ? "the window was closed recently: AeroSpace restored the layout from before it closed"
+                        : isStartup
+                            ? "startup: the visible workspace of the monitor the window is on"
+                            : "new window: the focused workspace",
             ),
         ])
         if restored == nil && !isRestoredFromClosedWindowsCache {

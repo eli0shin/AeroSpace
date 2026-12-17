@@ -66,6 +66,22 @@ struct DecisionLogTest {
         assertEquals(entries(kind: "command").map { $0["command"] }, ["workspace b > true", "workspace b"])
     }
 
+    @Test func testRestoreAfterRestartIsNamedAsTheCauseOfTheVisibleAndFocusedWorkspace() throws {
+        restorePersistedWorld(PersistedWorld(
+            bootSessionId: nil,
+            focusedWorkspace: "a",
+            monitors: [PersistedMonitor(topLeftX: 0, topLeftY: 0, visibleWorkspace: "a")],
+            windows: [],
+        ))
+
+        let visible = try #require(entries(kind: "visible-workspace").first)
+        assertEquals(visible["to"], "a")
+        assertTrue(visible["at"]?.stringOrNil?.hasPrefix("persistedWorld.swift:") == true)
+        let focus = try #require(entries(kind: "focus").singleOrNil())
+        assertEquals(focus["to"]?["workspace"], "a")
+        assertTrue(focus["at"]?.stringOrNil?.hasSuffix("restorePersistedWorld(_:)") == true)
+    }
+
     @Test func testFocusChangeReportedByMacosNamesItsCause() async throws {
         let windowA = TestWindow.new(id: 1001, parent: Workspace.get(byName: "a").rootTilingContainer)
         let windowB = TestWindow.new(id: 1002, parent: Workspace.get(byName: "b").rootTilingContainer)

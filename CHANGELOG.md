@@ -1,5 +1,11 @@
 # aerospace
 
+## 1.1.0
+
+### Minor Changes
+
+- [#10](https://github.com/eli0shin/AeroSpace/pull/10) [`f337096`](https://github.com/eli0shin/AeroSpace/commit/f33709669925fd480840304d592277635b47f5b5) Thanks [@eli0shin](https://github.com/eli0shin)! - AeroSpace updates itself from the fork's releases: it checks for a new release when it starts and every hour, downloads it in the background, and its menu bar menu says when the new version is ready, with a Restart to update button. `aerospace update` does the same from the command line. AeroSpace never restarts on its own.
+
 ## 1.0.1
 
 ### Patch Changes

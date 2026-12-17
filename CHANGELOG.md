@@ -1,5 +1,15 @@
 # aerospace
 
+## 1.0.1
+
+### Patch Changes
+
+- [#6](https://github.com/eli0shin/AeroSpace/pull/6) [`ff01a7b`](https://github.com/eli0shin/AeroSpace/commit/ff01a7bc05fef38c99fcf4939eceae4df81c8d46) Thanks [@eli0shin](https://github.com/eli0shin)! - AeroSpace now always keeps a record of what it did and why (workspace and focus changes with their cause, what macOS reported, slow apps) in `~/Library/Logs/AeroSpace/decision-log/`, so a workspace jump can be explained after it happens.
+
+- [#9](https://github.com/eli0shin/AeroSpace/pull/9) [`2373805`](https://github.com/eli0shin/AeroSpace/commit/237380585c72b411f9857db4790b36fa2ba27658) Thanks [@eli0shin](https://github.com/eli0shin)! - `install.sh` links the `aerospace` shell completions for fish, bash and zsh from the app into `~/.local/share`, so tab completion keeps working once Homebrew's cask is gone. They follow the app through updates, and a completion file of your own there is left alone.
+
+- [#4](https://github.com/eli0shin/AeroSpace/pull/4) [`66ef8ef`](https://github.com/eli0shin/AeroSpace/commit/66ef8efa3179f0f2ca5fd50dd3c30cc5edeee8aa) Thanks [@eli0shin](https://github.com/eli0shin)! - When the Mac is starved for CPU, AeroSpace no longer switches back to the workspace you just left because an app was slow to say which window is focused, and an app you just switched away from no longer comes to the front when its slow focus request finishes late.
+
 ## 1.0.0
 
 ### Major Changes

@@ -8,9 +8,6 @@ workflows:
         - 'oven-sh/setup-bun@v2.2.0'
     '.github/workflows/ci.yml':
         - 'actions/checkout@v7.0.1'
-    '.github/workflows/icon.yml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/release-artifacts.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'

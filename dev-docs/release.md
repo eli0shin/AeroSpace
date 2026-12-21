@@ -197,10 +197,14 @@ nothing, and the menu bar uses SF Symbols) and `assets/icon/AppIcon.icns`, both 
 GitHub-built release, and the release copies them in. The app is `LSUIElement` (no Dock icon), so
 the icon shows in Finder, Spotlight, System Settings and Activity Monitor.
 
-They change only when `resources/Assets.xcassets` changes. Then they're compiled on GitHub's
-macOS runner, never on Eli's Macs: the `icon` workflow (`.github/workflows/icon.yml`) runs Xcode's
-`actool` on a PR that changes the catalog, or by hand with `gh workflow run icon.yml`, and its
-artifact `icon` holds the two files to commit to `assets/icon` in that PR.
+They're refreshed only when `resources/Assets.xcassets` changes, and never compiled on Eli's Macs.
+Take them from a GitHub-built `.dmg` that has the new catalog compiled by Xcode (a release from
+before the Linux build, or a build on a GitHub macOS runner), or compile the catalog with Xcode's
+`actool` in a job on GitHub's macOS runner, as an Xcode build of the app does
+(`xcrun actool resources/Assets.xcassets --compile <out> --platform macosx --target-device mac
+--minimum-deployment-target 13.0 --app-icon AppIcon --output-partial-info-plist <plist>`). Then
+commit `Contents/Resources/Assets.car` and `AppIcon.icns` to `assets/icon` in the PR that changes the
+catalog.
 
 ### The Xcode SDK
 

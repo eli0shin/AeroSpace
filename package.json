@@ -1,6 +1,6 @@
 {
   "name": "aerospace",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "Versioning only: changesets keeps the fork's version here, and script/release-macos.sh builds AeroSpace at it (dev-docs/release.md).",
   "license": "MIT",

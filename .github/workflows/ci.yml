@@ -19,7 +19,14 @@ env:
 
 jobs:
   # One job on one macOS runner, so a run never occupies two of the account's
-  # 5 concurrent macOS jobs. Its name is the check a PR merges on.
+  # 5 concurrent macOS jobs.
+  #
+  # Best effort: it runs on every PR and every push to main and reports its
+  # failures, but no merge and no release waits for it. GitHub's macOS arm64
+  # runners often never start a job ("The job was not acquired by Runner of type
+  # hosted even after multiple attempts"), so it isn't a required check, and
+  # nothing in version.yml or release-artifacts.yml depends on it
+  # (dev-docs/release.md "CI").
   test:
     name: test
     # Apple silicon, with the image's default Xcode

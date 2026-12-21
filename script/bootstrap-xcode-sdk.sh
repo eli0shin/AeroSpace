@@ -26,7 +26,7 @@ sdk_repo=eli0shin/xcode-sdk
 environment=signed-release
 usage='usage: script/bootstrap-xcode-sdk.sh [--notary-key <AuthKey_XXXXXXXXXX.p8>] [<Xcode.app>]'
 p8='' xcode=/Applications/Xcode.app
-case ${1:-} in -h | --help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+case ${1:-} in -h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 if [[ ${1:-} == --notary-key ]]; then
     (($# >= 2)) || { echo "$usage" >&2; exit 2; }
     p8=$2

@@ -243,9 +243,18 @@ fi
 rcodesign sign "${sign_args[@]}" "$app" >&2
 # Not rcodesign verify: "known to be buggy", it rejects good ad hoc signatures. codesign checks them
 # on a Mac.
-for code in "$app/Contents/MacOS/AeroSpace" "$app/Contents/Helpers/aerospace"; do
+# What script/release-macos.sh checked with codesign -d: the hardened runtime, the identifier and,
+# with the Developer ID, the team, from each binary's code directory.
+for code in "$app/Contents/MacOS/AeroSpace:bobko.aerospace" "$app/Contents/Helpers/aerospace:bobko.aerospace.cli"; do
+    identifier=${code##*:} code=${code%:*}
     info=$(rcodesign print-signature-info "$code")
-    grep -q 'runtime' <<< "$info" || fail "$(basename "$code") is not signed with the hardened runtime"
+    grep -Eq '^ +flags: CodeSignatureFlags\(.*\bRUNTIME\b' <<< "$info" ||
+        fail "$(basename "$code") is not signed with the hardened runtime"
+    grep -Eq "^ +identifier: ${identifier//./\\.}\$" <<< "$info" || fail "$(basename "$code") is not signed as $identifier"
+    if [[ $signing == notarized ]]; then
+        grep -Eq "^ +team_name: $APPLE_TEAM_ID\$" <<< "$info" ||
+            fail "$(basename "$code") is not signed for team $APPLE_TEAM_ID"
+    fi
 done
 
 notary_key=

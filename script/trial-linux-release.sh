@@ -216,7 +216,7 @@ EOF
 
 # Every Mach-O in the app must be arm64 alone.
 while IFS= read -r -d '' code; do
-    archs=$("$darwin_bin/lipo" -archs "$code" 2> /dev/null || true)
+    archs=$("$darwin_bin/lipo" -archs "$code" 2> /dev/null | xargs || true) # llvm-lipo ends it with a space
     [[ -z $archs ]] && continue
     if [[ $archs != arm64 ]]; then
         step "thinning ${code#"$stage"/} ($archs) to arm64"
@@ -244,8 +244,8 @@ else
     sign_args+=(--p12-file "$tmp/certificate.p12" --p12-password-file "$tmp/certificate.password")
 fi
 rcodesign sign "${sign_args[@]}" "$app" >&2
-rcodesign verify "$app/Contents/MacOS/AeroSpace" >&2 || fail 'rcodesign verify rejects the app'
-rcodesign verify "$app/Contents/Helpers/aerospace" >&2 || fail 'rcodesign verify rejects the CLI'
+# Not rcodesign verify: "known to be buggy", it rejects good ad hoc signatures. codesign checks them
+# on a Mac.
 for code in "$app/Contents/MacOS/AeroSpace" "$app/Contents/Helpers/aerospace"; do
     info=$(rcodesign print-signature-info "$code")
     grep -q 'runtime' <<< "$info" || fail "$(basename "$code") is not signed with the hardened runtime"
@@ -277,7 +277,8 @@ hfs=$tmp/staged.hfs
 size_mb=$(($(du -sm "$stage" | cut -f1) * 12 / 10 + 8))
 dd if=/dev/zero of="$hfs" bs=1M count="$size_mb" status=none
 mkfs.hfsplus -v AeroSpace "$hfs" > /dev/null
-hfsplus "$hfs" addall "$stage" > /dev/null
+# clone_link: keep symlinks (legal/LICENSE.txt) as the signature sealed them; addall follows them.
+hfsplus --symlinks clone_link "$hfs" addall "$stage" > /dev/null
 hfsplus "$hfs" symlink /Applications /Applications > /dev/null
 rm -f "$dmg"
 dmg build "$hfs" "$dmg" > /dev/null
@@ -308,7 +309,7 @@ for file in Info.plist MacOS/AeroSpace Helpers/aerospace Resources/AppIcon.icns 
 done
 for code in "$inside/Contents/MacOS/AeroSpace" "$inside/Contents/Helpers/aerospace" "$inside"/Contents/Frameworks/*.dylib; do
     [[ -e $code ]] || continue
-    archs=$("$darwin_bin/lipo" -archs "$code")
+    archs=$("$darwin_bin/lipo" -archs "$code" | xargs)
     [[ $archs == arm64 ]] || fail "$(basename "$code") is \"$archs\", not arm64 alone"
     [[ $code == *.dylib ]] || grep -Fq "$commit" < <(strings "$code") || fail "$(basename "$code") doesn't carry $commit"
 done

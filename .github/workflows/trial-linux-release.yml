@@ -26,8 +26,9 @@ env:
   SWIFT_VERSION: 6.4.4 # Xcode 27.3's Swift; xtool needs swift.org's build of the same compiler
   XTOOL_REF: 2.0.0-beta.5
   XCODEGEN_REF: 2.49.1 # script/install-dep.sh's
-  RCODESIGN_VERSION: 0.29.0
-  RCODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+  # Not RCODESIGN_*: rcodesign reads every RCODESIGN_ variable as its configuration
+  APPLE_CODESIGN_VERSION: 0.29.0
+  APPLE_CODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
   LIBDMG_HFSPLUS_COMMIT: fa1f1561cad074f5bd75811d3914a4d6191679e1
 
 jobs:
@@ -84,10 +85,10 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cmake zlib1g-dev libbz2-dev liblzma-dev libssl-dev > /dev/null
           cd "$RUNNER_TEMP/tools"
-          curl -fsSL -o rcodesign.tgz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$RCODESIGN_VERSION/apple-codesign-$RCODESIGN_VERSION-x86_64-unknown-linux-musl.tar.gz"
-          echo "$RCODESIGN_SHA256  rcodesign.tgz" | sha256sum -c -
+          curl -fsSL -o rcodesign.tgz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$APPLE_CODESIGN_VERSION/apple-codesign-$APPLE_CODESIGN_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          echo "$APPLE_CODESIGN_SHA256  rcodesign.tgz" | sha256sum -c -
           tar xzf rcodesign.tgz && rm rcodesign.tgz
-          mv "apple-codesign-$RCODESIGN_VERSION-x86_64-unknown-linux-musl" rcodesign
+          mv "apple-codesign-$APPLE_CODESIGN_VERSION-x86_64-unknown-linux-musl" rcodesign
           git init -q "$RUNNER_TEMP/libdmg-hfsplus"
           git -C "$RUNNER_TEMP/libdmg-hfsplus" fetch -q --depth 1 https://github.com/mozilla/libdmg-hfsplus "$LIBDMG_HFSPLUS_COMMIT"
           git -C "$RUNNER_TEMP/libdmg-hfsplus" checkout -q FETCH_HEAD

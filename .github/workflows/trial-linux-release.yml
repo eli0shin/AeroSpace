@@ -4,10 +4,10 @@ name: trial linux release
 # with rcodesign, notarizes it through Apple's Notary API and keeps the .dmg as this run's artifact.
 # It publishes nothing: no tag, no release, no upload. Not the release path (release-artifacts.yml).
 #
-# The tools job (patched xtool, XcodeGen, libdmg-hfsplus, rcodesign) needs no secrets and also runs
-# on PRs that change the trial. The dmg job runs by hand, from main only (the signed-release
-# environment deploys to main alone):
+# By hand, from main only (the signed-release environment deploys to main alone):
 #   gh workflow run trial-linux-release.yml -f xcode=<version>-<build>
+# The tools job builds the patched xtool, XcodeGen, libdmg-hfsplus and rcodesign, with no secrets;
+# the dmg job builds, signs and notarizes the .dmg with them.
 # script/bootstrap-linux-trial-secrets.sh sets up the Xcode SDK repository and the secrets.
 
 on:
@@ -18,12 +18,6 @@ on:
         required: true
         default: 27.3-27C47
         type: string
-  pull_request:
-    branches: [main]
-    paths:
-      - .github/workflows/trial-linux-release.yml
-      - script/trial-linux-release.sh
-      - script/trial-linux-xtool.patch
 
 permissions:
   contents: read
@@ -111,7 +105,6 @@ jobs:
           retention-days: 7
 
   dmg:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     needs: tools
     runs-on: ubuntu-24.04
     environment: signed-release

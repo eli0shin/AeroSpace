@@ -24,7 +24,11 @@ final class Monitor: TreeNode, NonLeafTreeNodeObject {
 }
 
 @MainActor func gcMonitors(_ monitorInfos: [MonitorInfo] = globalUnsortedMonitorInfos) {
-    var newMonitorPoints = monitorInfos.grouped(by: { $0.rect.topLeftCorner }).mapValues { $0.singleOrNil().orDie() }
+    let infosByCorner = monitorInfos.grouped(by: { $0.rect.topLeftCorner })
+    recordScreensSharingACorner(infosByCorner.values.filter { $0.count > 1 })
+    // While displays are reconfigured, macOS can report two screens at the same top-left corner for a moment.
+    // A monitor is identified by its corner, so the first of them stands for both until macOS reports them apart.
+    var newMonitorPoints = infosByCorner.mapValues { $0.first.orDie() }
 
     var oldPointToMonitor = pointToMonitor
     pointToMonitor = [:]
@@ -84,6 +88,22 @@ final class Monitor: TreeNode, NonLeafTreeNodeObject {
         pointToMonitor[monitor.info.rect.topLeftCorner] = monitor
         i += 1
     }
+}
+
+@MainActor private var lastScreensSharingACorner: [DecisionLogValue] = []
+
+/// Recorded once per change, because gcMonitors runs in every heavy refresh session
+@MainActor private func recordScreensSharingACorner(_ groups: [[MonitorInfo]]) {
+    let screens = groups
+        .sortedBy { $0[0].rect.topLeftCorner.vectorLength }
+        .map { DecisionLogValue.array($0.map(\.decisionLogValue)) }
+    if screens == lastScreensSharingACorner { return }
+    lastScreensSharingACorner = screens
+    if screens.isEmpty { return }
+    recordDecision("screens-share-a-corner", [
+        "screens": .array(screens),
+        "decision": "the first screen at each corner stands for the others until macOS reports them apart",
+    ])
 }
 
 extension MonitorInfo {

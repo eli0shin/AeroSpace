@@ -10,6 +10,10 @@ import Common
 /// A window is identified by its app's pid and its native window id. Neither is reused while the window lives,
 /// and the app's bundle id guards against a pid reused by another app. A window opened while AeroSpace wasn't running
 /// isn't in the saved state, so it's placed as any new window is.
+///
+/// Locking the screen makes every window look closed, and AeroSpace drops them until the screen is unlocked
+/// (see closedWindowsCache). A dropped window whose app still runs stays saved while it is in that cache, so that
+/// AeroSpace stopping before the unlock doesn't lose its workspace.
 struct PersistedWorld: Codable, Equatable, Sendable {
     var bootSessionId: String?
     var focusedWorkspace: String
@@ -65,6 +69,8 @@ private let persistedWorldFile = PersistedWorldFile(
 
 /// Windows saved before the restart that AeroSpace hasn't registered yet
 @MainActor var windowsToRestore: [PersistedWindowKey: PersistedWindow] = [:]
+/// Windows AeroSpace dropped while their app was running, as they were saved just before
+@MainActor var droppedWindowsOfRunningApps: [OpaqueWindowId: PersistedWindow] = [:]
 @MainActor private var lastSavedWorld: PersistedWorld? = nil
 /// The workspace that was focused before the restart, until the startup refresh session is over
 @MainActor private var restoredFocusedWorkspace: String? = nil
@@ -126,6 +132,12 @@ private let persistedWorldFile = PersistedWorldFile(
     windowsToRestore.removeValue(forKey: window.key)
 }
 
+/// Called for a window that is about to be dropped while its app runs, before it leaves its workspace
+@MainActor func rememberDroppedWindowOfRunningApp(_ window: Window) {
+    guard let workspace = window.nodeWorkspace, let persisted = PersistedWindow(window, workspace) else { return }
+    droppedWindowsOfRunningApps[window.windowId] = persisted
+}
+
 @MainActor func savePersistedWorldIfChanged() {
     if isUnitTest || serverArgs.isReadOnly { return }
     let world = capturePersistedWorld(isProcessAlive: { NSRunningApplication(processIdentifier: $0) != nil })
@@ -136,20 +148,18 @@ private let persistedWorldFile = PersistedWorldFile(
 }
 
 /// Windows that AeroSpace hasn't registered since it started are kept while their app runs,
-/// so that a second restart before they're registered doesn't lose them
+/// so that a second restart before they're registered doesn't lose them.
+/// Windows dropped while their app runs are kept while they are in closedWindowsCache, which puts them back on unlock.
 @MainActor func capturePersistedWorld(isProcessAlive: (Int32) -> Bool, bootSessionId: String? = currentBootSessionId()) -> PersistedWorld {
     windowsToRestore = windowsToRestore.filter { isProcessAlive($0.key.pid) }
+    droppedWindowsOfRunningApps = droppedWindowsOfRunningApps.filter { isInClosedWindowsCache($0.key) && isProcessAlive($0.value.pid) }
     var windows = windowsToRestore
+    for persisted in droppedWindowsOfRunningApps.values {
+        windows[persisted.key] = persisted
+    }
     for workspace in Workspace.all {
         for window in workspace.allLeafWindowsRecursive {
-            guard let windowId = window.nativeWindowIdForPersistence else { continue }
-            let persisted = PersistedWindow(
-                pid: window.app.pid,
-                windowId: windowId,
-                appBundleId: window.app.rawAppBundleId,
-                workspace: workspace.name,
-                isFloating: window.isFloating || window.layoutReason == .macos(prevParentKind: .floatingWindowsContainer),
-            )
+            guard let persisted = PersistedWindow(window, workspace) else { continue }
             windows[persisted.key] = persisted
         }
     }
@@ -168,6 +178,19 @@ private let persistedWorldFile = PersistedWorldFile(
             .sortedBy([\.topLeftX, \.topLeftY]),
         windows: windows.values.sorted { ($0.pid, $0.windowId) < ($1.pid, $1.windowId) },
     )
+}
+
+extension PersistedWindow {
+    @MainActor fileprivate init?(_ window: Window, _ workspace: Workspace) {
+        guard let windowId = window.nativeWindowIdForPersistence else { return nil }
+        self.init(
+            pid: window.app.pid,
+            windowId: windowId,
+            appBundleId: window.app.rawAppBundleId,
+            workspace: workspace.name,
+            isFloating: window.isFloating || window.layoutReason == .macos(prevParentKind: .floatingWindowsContainer),
+        )
+    }
 }
 
 extension Window {

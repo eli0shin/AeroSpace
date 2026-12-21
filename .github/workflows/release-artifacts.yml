@@ -1,8 +1,9 @@
 name: release artifacts
 
-# Builds, signs, notarizes and uploads a release's .dmg and its .sha256 (dev-docs/release.md).
-# version.yml calls it for each new release. By hand, from main only (the signed-release
-# environment deploys to main alone): gh workflow run release-artifacts.yml -f tag=v<version>
+# Builds, signs, notarizes and uploads a release's .dmg and its .sha256 on a Linux runner, then
+# checks the published download on a Mac, best effort (dev-docs/release.md). version.yml calls it
+# for each new release. By hand, from main only (the signed-release environment deploys to main
+# alone): gh workflow run release-artifacts.yml -f tag=v<version>
 
 on:
   workflow_call:
@@ -16,13 +17,15 @@ on:
         required: false
       DEVELOPMENT_ID_CERTIFICATE_PASSWORD:
         required: false
-      DEVELOPER_ID_APPLICATION_IDENTITY:
-        required: false
       APPLE_TEAM_ID:
         required: false
-      NOTARY_APPLE_ID:
+      APP_STORE_CONNECT_API_KEY_ID:
         required: false
-      NOTARY_APP_SPECIFIC_PASSWORD:
+      APP_STORE_CONNECT_API_ISSUER_ID:
+        required: false
+      APP_STORE_CONNECT_API_KEY_P8:
+        required: false
+      XCODE_SDK_DEPLOY_KEY:
         required: false
   workflow_dispatch:
     inputs:
@@ -35,7 +38,19 @@ permissions:
   contents: read
 
 env:
-  AEROSPACE_VERBOSE_BUILD: 1
+  # The Xcode the release builds with: its folder in eli0shin/xcode-sdk, <version>-<build>, and its
+  # Swift, which swift.org's Linux toolchain of the same version matches. Both change together when
+  # script/bootstrap-xcode-sdk.sh adds a new Xcode (dev-docs/release.md, "The Xcode SDK").
+  XCODE_SDK: 27.3-27C47
+  SWIFT_VERSION: 6.4.4
+  # eli0shin/xtool's prebuilt Linux xtool (xtool 2.0.0-beta.5 with the Xcode project link fix)
+  XTOOL_VERSION: 2.0.0-beta.5-eli.1
+  XTOOL_SHA256: b12f5146544934787d494fe6164e21978137723037de15b595533604bc45c38d # linux-x86_64
+  XCODEGEN_REF: 2.49.1 # script/install-dep.sh's
+  # Not RCODESIGN_*: rcodesign reads every RCODESIGN_ variable as its configuration
+  APPLE_CODESIGN_VERSION: 0.29.0
+  APPLE_CODESIGN_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+  LIBDMG_HFSPLUS_COMMIT: fa1f1561cad074f5bd75811d3914a4d6191679e1
 
 jobs:
   check:
@@ -54,51 +69,135 @@ jobs:
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,url --jq '"\(.tagName) \(.url)"'
           test "v$(jq -r .version package.json)" = "$TAG"
 
-  macos:
+  dmg:
     needs: check
-    # Apple silicon, with the image's default Xcode, as ci.yml
-    runs-on: macos-latest
+    # x86_64: the runner ticket 017's trial proved the build on
+    runs-on: ubuntu-24.04
     environment: signed-release
-    timeout-minutes: 120
+    timeout-minutes: 90
     permissions:
       contents: write
     concurrency:
       group: release-artifacts-${{ inputs.tag }}
       cancel-in-progress: false
       queue: max
+    outputs:
+      signing: ${{ steps.package.outputs.signing }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
-      - name: toolchain
+      - name: source
+        id: source
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          sw_vers
-          xcodebuild -version
-          brew install bash fish # script/setup.sh needs bash 5; build-shell-completion.sh checks the fish completions
-          HOMEBREW_DISABLE_LOAD_FORMULA=1 brew update # Needed for swiftly
-          brew install swiftly
-          swiftly init --skip-install --assume-yes --verbose
-          swiftly install # the version in .swift-version
-          swiftly run swift --version
+          if [[ ! -x script/release-on-linux.sh ]]; then
+            echo "::notice title=No Linux build::$TAG predates the release's Linux build; its .dmg came from a Mac and is left as it is."
+            echo "$TAG predates the release's Linux build: no .dmg built, the published one is left as it is." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "linux=true" >> "$GITHUB_OUTPUT"
+      - name: tools
+        if: steps.source.outputs.linux == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            cmake zlib1g-dev libbz2-dev liblzma-dev libssl-dev hfsprogs ruby-full ruby-bundler zstd \
+            binutils gnupg2 libcurl4-openssl-dev libedit2 libncurses-dev libpython3-dev libsqlite3-0 \
+            libxml2-dev libz3-dev pkg-config tzdata unzip zip > /dev/null
+          tools=$RUNNER_TEMP/tools
+          mkdir -p "$tools/bin"
+          cd "$tools"
+          # xtool, prebuilt by eli0shin/xtool: no FUSE needed, it's the unpacked AppImage
+          curl -fsSL -o xtool.tgz "https://github.com/eli0shin/xtool/releases/download/$XTOOL_VERSION/xtool-$XTOOL_VERSION-linux-x86_64.tar.gz"
+          echo "$XTOOL_SHA256  xtool.tgz" | sha256sum -c -
+          tar xzf xtool.tgz && rm xtool.tgz
+          ln -s "$tools/xtool/AppRun" bin/xtool
+          bin/xtool --version
+          # XcodeGen
+          git clone -q --depth 1 --branch "$XCODEGEN_REF" https://github.com/yonaskolb/XcodeGen "$RUNNER_TEMP/xcodegen-src"
+          docker run --rm -v "$RUNNER_TEMP/xcodegen-src:/src" -w /src "swift:$SWIFT_VERSION-noble" \
+            swift build -c release --product xcodegen --static-swift-stdlib
+          built=$RUNNER_TEMP/xcodegen-src/.build/release
+          mkdir -p xcodegen
+          sudo cp -a "$built/xcodegen" "$built"/*.bundle xcodegen/ # its SettingPresets
+          sudo chown -R "$(id -u):$(id -g)" xcodegen
+          ln -s "$tools/xcodegen/xcodegen" bin/xcodegen
+          bin/xcodegen --version
+          # rcodesign
+          curl -fsSL -o rcodesign.tgz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$APPLE_CODESIGN_VERSION/apple-codesign-$APPLE_CODESIGN_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          echo "$APPLE_CODESIGN_SHA256  rcodesign.tgz" | sha256sum -c -
+          tar xzf rcodesign.tgz && rm rcodesign.tgz
+          mv "apple-codesign-$APPLE_CODESIGN_VERSION-x86_64-unknown-linux-musl" rcodesign
+          ln -s "$tools/rcodesign/rcodesign" bin/rcodesign
+          # libdmg-hfsplus
+          src=$RUNNER_TEMP/libdmg-hfsplus
+          git init -q "$src"
+          git -C "$src" fetch -q --depth 1 https://github.com/mozilla/libdmg-hfsplus "$LIBDMG_HFSPLUS_COMMIT"
+          git -C "$src" checkout -q FETCH_HEAD
+          cmake -S "$src" -B "$src/build" -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build "$src/build" -j "$(nproc)" > /dev/null
+          cp "$src/build/dmg/dmg" "$src/build/hfs/hfsplus" bin/
+          echo "$tools/bin" >> "$GITHUB_PATH"
+          echo /usr/sbin >> "$GITHUB_PATH" # mkfs.hfsplus
+      - name: swift
+        if: steps.source.outputs.linux == 'true'
+        run: |
+          curl -fsSLO "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz"
+          tar zxf "swiftly-$(uname -m).tar.gz"
+          export SWIFTLY_HOME_DIR=$HOME/.local/share/swiftly SWIFTLY_BIN_DIR=$HOME/.local/share/swiftly/bin
+          ./swiftly init --quiet-shell-followup --assume-yes --skip-install
+          "$SWIFTLY_BIN_DIR/swiftly" install --assume-yes "$SWIFT_VERSION"
+          # By its path, not swiftly's proxy: .swift-version pins the Mac build's Swift
+          toolchain=$SWIFTLY_HOME_DIR/toolchains/$SWIFT_VERSION
+          echo "$toolchain/usr/bin" >> "$GITHUB_PATH"
+          "$toolchain/usr/bin/swift" --version
+      - name: xcode sdk
+        if: steps.source.outputs.linux == 'true'
+        env:
+          XCODE_SDK_DEPLOY_KEY: ${{ secrets.XCODE_SDK_DEPLOY_KEY }}
+        run: |
+          [[ -n $XCODE_SDK_DEPLOY_KEY ]] || { echo '::error::XCODE_SDK_DEPLOY_KEY is not set: script/bootstrap-xcode-sdk.sh sets it'; exit 1; }
+          [[ $XCODE_SDK =~ ^[0-9.]+-[0-9A-Za-z]+$ ]] || { echo "::error::$XCODE_SDK is not <version>-<build>"; exit 1; }
+          key=$RUNNER_TEMP/xcode-sdk-key
+          (umask 077 && printf '%s\n' "$XCODE_SDK_DEPLOY_KEY" > "$key")
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone -q --depth 1 --filter=blob:none --sparse git@github.com:eli0shin/xcode-sdk.git "$RUNNER_TEMP/xcode-sdk"
+          git -C "$RUNNER_TEMP/xcode-sdk" sparse-checkout set "$XCODE_SDK"
+          rm -f "$key"
+          [[ -d $RUNNER_TEMP/xcode-sdk/$XCODE_SDK ]] || { echo "::error::eli0shin/xcode-sdk has no $XCODE_SDK: script/bootstrap-xcode-sdk.sh adds it"; exit 1; }
+          cd "$RUNNER_TEMP/xcode-sdk/$XCODE_SDK"
+          sha256sum -c --quiet SHA256SUMS
+          mkdir "$RUNNER_TEMP/xcode"
+          cat Xcode.tar.zst.part-* | zstd -d -q | tar -xf - -C "$RUNNER_TEMP/xcode"
+          cd / && rm -rf "$RUNNER_TEMP/xcode-sdk"
+          app=$(find "$RUNNER_TEMP/xcode" -maxdepth 1 -name '*.app' | head -1)
+          echo "XTL_XCODE_APP=$app" >> "$GITHUB_ENV"
+          XTL_XCODE_APP=$app xtool xcode status
       - name: build, sign, notarize
         id: package
-        timeout-minutes: 100
+        if: steps.source.outputs.linux == 'true'
+        timeout-minutes: 60
         env:
           DEVELOPMENT_ID_CERTIFICATE_BASE64: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_BASE64 }}
           DEVELOPMENT_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPMENT_ID_CERTIFICATE_PASSWORD }}
-          DEVELOPER_ID_APPLICATION_IDENTITY: ${{ secrets.DEVELOPER_ID_APPLICATION_IDENTITY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
-          NOTARY_APP_SPECIFIC_PASSWORD: ${{ secrets.NOTARY_APP_SPECIFIC_PASSWORD }}
-        run: ./script/release-macos.sh "$RUNNER_TEMP/dist"
-      - name: build logs
-        if: ${{ failure() }}
-        run: |
-          cat .release/build-cli.log || true
-          cat .release/build-app.log || true
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: ./script/release-on-linux.sh "$RUNNER_TEMP/dist"
+      - name: build log
+        if: ${{ failure() && steps.package.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: xtool-build-log
+          path: ${{ runner.temp }}/dist/xtool-build.log
+          if-no-files-found: ignore
       - name: upload
         id: upload
+        if: steps.package.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -106,6 +205,7 @@ jobs:
           SHA256: ${{ steps.package.outputs.sha256 }}
         run: gh release upload "$TAG" "$DMG" "$SHA256" --clobber --repo "$GITHUB_REPOSITORY"
       - name: release notes and summary
+        if: steps.upload.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -122,7 +222,7 @@ jobs:
               ;;
             ad-hoc)
               status="**Not notarized.** The release job had no signing secrets, so this build is signed ad hoc, not with a Developer ID: macOS blocks the .dmg's app the first time it opens (allow it under System Settings > Privacy & Security > Open Anyway), and asks for the Accessibility permission again after each install. \`install.sh\` downloads without the quarantine Gatekeeper checks, so it isn't blocked."
-              echo "::warning title=Not notarized::$dmg is signed ad hoc and not notarized: the signing secrets are missing (script/bootstrap-release-secrets.sh sets them)."
+              echo "::warning title=Not notarized::$dmg is signed ad hoc and not notarized: the signing secrets are missing (dev-docs/release.md, \"Signing\")."
               ;;
             *)
               echo "unexpected signing: $SIGNING" >&2
@@ -157,3 +257,38 @@ jobs:
             echo
             echo "Uploaded \`$dmg\` and \`$dmg.sha256\` to $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # The checks only a Mac can make, on the download as published. Best effort: it blocks nothing,
+  # and never removes or replaces what the dmg job published. A failure fails this run and says why;
+  # a job GitHub never started is re-run by rerun-unacquired.yml.
+  macos-check:
+    needs: dmg
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      # The workflow's own commit, not the tag: the check script is newer than older tags.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: check the published download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SIGNING: ${{ needs.dmg.outputs.signing || 'notarized' }}
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          download=$RUNNER_TEMP/download
+          mkdir -p "$download"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$download" \
+            --pattern "aerospace-$version-macos.dmg" --pattern "aerospace-$version-macos.dmg.sha256"
+          if script/check-release-download.sh "$download/aerospace-$version-macos.dmg" "$version" "$commit" "$SIGNING"; then
+            echo "## $TAG: macOS check passed" >> "$GITHUB_STEP_SUMMARY"
+            echo "The published \`aerospace-$version-macos.dmg\` passed every Mac check (\`script/check-release-download.sh\`): SHA-256, \`hdiutil verify\`, \`codesign\`, \`spctl\` and the stapled tickets (when notarized), and both \`--version\`s." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=macOS check failed::The published aerospace-$version-macos.dmg failed script/check-release-download.sh; the release is left as it is."
+            echo "## $TAG: macOS check failed" >> "$GITHUB_STEP_SUMMARY"
+            echo "The published \`aerospace-$version-macos.dmg\` failed \`script/check-release-download.sh\` (this job's log says where). The release is left as it is." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

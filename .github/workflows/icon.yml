@@ -1,0 +1,49 @@
+name: icon
+
+# Compiles resources/Assets.xcassets with Xcode's actool, as an Xcode build of the app does, into
+# the Assets.car and AppIcon.icns the release copies from assets/icon (dev-docs/release.md, "The
+# icon"): Linux can't compile a macOS asset catalog, and Eli's Macs compile nothing. The compiled
+# files are this run's artifact `icon`; commit them to assets/icon. It runs on a PR that changes the
+# catalog, and by hand: gh workflow run icon.yml
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - resources/Assets.xcassets/**
+      - .github/workflows/icon.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: actool
+        run: |
+          source ./versions.sh
+          xcodebuild -version
+          out=$RUNNER_TEMP/icon
+          mkdir -p "$out"
+          xcrun actool resources/Assets.xcassets --compile "$out" \
+            --platform macosx --target-device mac --minimum-deployment-target "$MACOS_MIN_DEPLOYMENT_TARGET.0" \
+            --app-icon AppIcon --development-region en --enable-on-demand-resources NO \
+            --output-partial-info-plist "$RUNNER_TEMP/partial-info.plist" \
+            --output-format human-readable-text --notices --warnings --errors
+          ls -l "$out"
+          test -s "$out/Assets.car" && test -s "$out/AppIcon.icns"
+          plutil -p "$RUNNER_TEMP/partial-info.plist"
+          xcrun assetutil --info "$out/Assets.car"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: icon
+          path: |
+            ${{ runner.temp }}/icon/Assets.car
+            ${{ runner.temp }}/icon/AppIcon.icns
+          if-no-files-found: error

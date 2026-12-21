@@ -67,7 +67,7 @@ struct LatestRelease: Equatable, Sendable {
     }
 }
 
-/// The release's download, as script/release-macos.sh names it and install.sh looks for it
+/// The release's download, as script/release-on-linux.sh names it and install.sh looks for it
 func downloadName(_ version: ReleaseVersion) -> String { "aerospace-\(version)-macos.dmg" }
 
 struct UpdateFailure: Error, Equatable, Sendable {

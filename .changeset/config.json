@@ -23,7 +23,8 @@
     "build-shell-completion.sh",
     "script/build-release-app.sh",
     "script/build-release-cli.sh",
-    "script/release-macos.sh",
+    "script/release-on-linux.sh",
+    "assets/icon/**",
     "install.sh"
   ],
   "updateInternalDependencies": "patch",

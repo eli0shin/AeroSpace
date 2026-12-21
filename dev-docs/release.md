@@ -14,9 +14,10 @@ and every upstream tag ends in `-Alpha` or `-Beta` (`v0.22.2-Beta`); the fork's 
 `x.y.z` and its tags `v<x.y.z>`, so neither can be taken for the other. The fork's repository
 holds upstream's tags too.
 
-The release build passes the version to `build-release.sh --build-version`, so it's what
-`aerospace --version`, `AeroSpace.app/Contents/MacOS/AeroSpace --version`, the menu bar and the
-app's `CFBundleShortVersionString` report, beside the commit. Builds that aren't releases report
+The release build (`script/release-on-linux.sh`) builds at that version, as
+`build-release.sh --build-version` does, so it's what `aerospace --version`,
+`AeroSpace.app/Contents/MacOS/AeroSpace --version`, the menu bar and the app's
+`CFBundleShortVersionString` report, beside the commit. Builds that aren't releases report
 `0.0.0-SNAPSHOT`, as upstream's do. Never edit the version by hand.
 
 ## Adding a changeset
@@ -54,15 +55,20 @@ files but changes nothing Eli would see adds an empty one with `bunx changeset -
 3. Merging the version PR leaves `main` with no changesets. The run for that merge tags
    `v<version>` (skipped when the tag exists) and creates the GitHub Release `v<version>`, its
    notes that version's `CHANGELOG.md` entry.
-4. The same run calls `release-artifacts.yml`, which builds the download on one `macos-latest`
-   runner (Apple silicon, the image's default Xcode), uploads it and adds an **Install** section to
-   the release notes.
+4. The same run calls `release-artifacts.yml`. Its `dmg` job builds, signs and notarizes the
+   download on GitHub's Linux runner (`ubuntu-24.04`, [Built on Linux](#built-on-linux)), uploads
+   it and adds an **Install** section to the release notes. Its `macos-check` job then checks the
+   published download on a `macos-latest` runner, best effort
+   ([Checking the published download](#checking-the-published-download)).
 
 Version runs go one at a time, each push's in turn. Merge the version PR after the run for the
 latest push to `main` has updated it: a run only tags when `main` has no changesets.
 
-A release's download can be built again by hand (after setting the secrets, say), from `main`:
-`gh workflow run release-artifacts.yml -f tag=v<version>`. Uploads replace the release's files.
+A release's download can be built again by hand, from `main`:
+`gh workflow run release-artifacts.yml -f tag=v<version>`. Uploads replace the release's files. A
+tag from before the Linux build (v1.1.2 and older, which have no `script/release-on-linux.sh`) gets
+no new build: the `dmg` job says so and leaves the Mac-built download as it is, and `macos-check`
+checks that download.
 
 ## CI
 
@@ -76,9 +82,9 @@ included.
 - A PR merges on its review and on the checks that run on Linux (`changeset check`), not on
   `test`. A `test` that fails is still a failure to fix; one that never got a runner isn't waited
   for, and is re-run automatically ([Jobs GitHub never started](#jobs-github-never-started)).
-- Nothing in the release path depends on a macOS test job: `version.yml` and
-  `release-artifacts.yml` neither call `ci.yml` nor wait for its runs. The release's own
-  `macos` job builds the download; it runs no tests.
+- Nothing in the release path depends on a macOS job: `version.yml` and `release-artifacts.yml`
+  neither call `ci.yml` nor wait for its runs, the download is built on Linux, and the release's
+  one macOS job, `macos-check`, runs after the upload and blocks nothing.
 - The repository has no branch protection or ruleset on `main`, so GitHub requires no check. Keep
   it that way: never make `test` a required check.
 
@@ -89,7 +95,8 @@ minutes later with the annotation "The job was not acquired by Runner of type ho
 multiple attempts", lately beside "Due to capacity constraints, jobs targeting macOS arm64 runners
 may experience longer queue times." v1.1.1's `artifacts / macos` (version run 50113734215) went
 unacquired six times on 2026-12-17 and v1.1.2's (version run 50823729834) four times on
-2026-12-21, each re-run by hand, and `main`'s `ci` runs the same.
+2026-12-21, each re-run by hand, and `main`'s `ci` runs the same. That's why the download is now
+built on Linux; the release's only macOS job left is the best-effort `artifacts / macos-check`.
 
 `rerun-unacquired.yml` re-runs them automatically when a `ci` or `version` run finishes without
 passing, on PRs and `main` alike. It's Horde's (eli0shin/horde's `docs/ci.md`, "Jobs GitHub never
@@ -138,50 +145,132 @@ Each release has:
 - `Contents/Resources/man/man1/*.1`, the man pages, and `Contents/Resources/shell-completion/`
   (`bash/aerospace`, `zsh/_aerospace`, `fish/aerospace.fish`);
 - `Contents/Resources/LICENSE.txt` and `Contents/Resources/legal/`, the licenses;
-- `Contents/Resources/install.sh`, the installer the app runs for its own updates ([Updates](#updates)).
+- `Contents/Resources/install.sh`, the installer the app runs for its own updates ([Updates](#updates));
+- `Contents/Resources/Assets.car` and `Contents/Resources/AppIcon.icns`, the icon ([The icon](#the-icon)).
 
-It's built for Apple silicon only (`build-release.sh --arch arm64`), the app keeps upstream's
-bundle identifier `bobko.aerospace` and name, and its minimum macOS is upstream's (`versions.sh`),
-so it stays a drop-in replacement: the same app, the same `aerospace` command, the same config.
-
-`script/release-macos.sh` builds it: `build-release.sh` (which checks the binaries, their
-libraries and their commit) signed ad hoc, then the CLI, man pages, completions and licenses are
-put in the app and everything is signed again with the hardened runtime, inside out. Every check a
-download gets is then run on the mounted `.dmg`: the signature, arm64 alone, the files and the
-stapled ticket. The app is then copied off it as `install.sh` copies it, and the `.dmg` detached,
-before that copy's `Info.plist`, the app's own `--version` and the CLI's `--version` must report the
-version being released and the commit: a program run from the mounted `.dmg` leaves it busy for a
-moment, and the detach failed v1.0.0's release. A detach that's refused anyway doesn't fail the
-release: the cleanup forces it, and the `.dmg` is mounted read-only, so that can't change it.
+It's built for Apple silicon only, the app keeps upstream's bundle identifier `bobko.aerospace` and
+name, and its minimum macOS is upstream's (`versions.sh`), so it stays a drop-in replacement: the
+same app, the same `aerospace` command, the same config. Unlike an Xcode build it has no
+`Contents/Frameworks/libswiftCompatibilitySpan.dylib`, the Swift runtime's back-deployment library
+for macOS 13 to 25: macOS 26 and later have it, and Eli uses nothing older than macOS 27, so an
+older macOS may not open the app.
 
 **Entitlements:** `resources/AeroSpace.entitlements` as upstream has it (no sandbox), and nothing
 for the hardened runtime: AeroSpace uses the Accessibility API, which is a permission, not an
 entitlement, and no JIT, DYLD variables, plug-ins or Apple Events. The processes it starts
 (`exec-and-forget`) aren't limited by it.
 
+## Built on Linux
+
+`script/release-on-linux.sh` builds the download on the `dmg` job's `ubuntu-24.04` runner, with
+ticket 017's pipeline (its trial, run 50877409209, passed every Mac check):
+
+1. The man pages and shell completions, as `build-docs.sh` and `build-shell-completion.sh` make
+   them.
+2. An Xcode project generated by XcodeGen from `xcode/project.yml`, with what
+   `script/build-release-app.sh` passes `xcodebuild` (the version, the build info section), a tool
+   target for the CLI (xtool builds only Xcode targets, and `swift build` can't target macOS from
+   Linux) and no asset catalog.
+3. The app and the CLI, built by [xtool](https://github.com/eli0shin/xtool) against the extracted
+   Xcode ([The Xcode SDK](#the-xcode-sdk)) with swift.org's Linux Swift of the same version.
+4. The app bundle: the CLI, man pages, completions, licenses, `install.sh` and the icon are put in
+   it, every Mach-O must be arm64 alone, and it's signed inside out with the hardened runtime by
+   [rcodesign](https://github.com/indygreg/apple-platform-rs), then notarized and stapled.
+5. The `.dmg`, an HFS+ image filled by `hfsplus` and compressed by `dmg`
+   ([libdmg-hfsplus](https://github.com/mozilla/libdmg-hfsplus)), as Firefox builds its `.dmg` on
+   Linux; then signed, notarized and stapled.
+6. What Linux can check of the `.dmg` as uploaded: it's unpacked again, and the app must hold every
+   file above, the Applications link, arm64 binaries carrying the commit, `assets/icon`'s
+   `Assets.car`, and an `Info.plist` with `bobko.aerospace`, the version and the icon.
+
+The tools are fetched or built fresh in each run, each pinned in `release-artifacts.yml`'s `env`:
+xtool is eli0shin/xtool's prebuilt Linux release (`XTOOL_VERSION`), checked against its SHA-256
+(`XTOOL_SHA256`), so nothing is cached; rcodesign's download is checked against its SHA-256 too;
+XcodeGen and libdmg-hfsplus are built from a pinned tag and commit. A new xtool is a new
+eli0shin/xtool release (its `FORK.md`) and a change to both of its variables.
+
+### The icon
+
+xtool's `actool` compiles only iOS asset catalogs, so the icon is compiled on a Mac and committed:
+`assets/icon/Assets.car` (it holds only `AppIcon`; the catalog's empty `AccentColor` compiles to
+nothing, and the menu bar uses SF Symbols) and `assets/icon/AppIcon.icns`, both from v1.1.2's
+GitHub-built release, and the release copies them in. The app is `LSUIElement` (no Dock icon), so
+the icon shows in Finder, Spotlight, System Settings and Activity Monitor.
+
+They change only when `resources/Assets.xcassets` changes. Then they're compiled on GitHub's
+macOS runner, never on Eli's Macs: the `icon` workflow (`.github/workflows/icon.yml`) runs Xcode's
+`actool` on a PR that changes the catalog, or by hand with `gh workflow run icon.yml`, and its
+artifact `icon` holds the two files to commit to `assets/icon` in that PR.
+
+### The Xcode SDK
+
+xtool builds with an extracted Xcode: the subset xtool keeps (the macOS, iOS and simulator SDKs and
+the Swift and clang resources) plus the Swift back-deployment folders, about 250 MB compressed. It's
+in the private repository `eli0shin/xcode-sdk`, one folder per Xcode, `<version>-<build>` (now
+`27.3-27C47`), in parts under GitHub's file size limit with their SHA-256s. The `dmg` job fetches
+the folder named by `XCODE_SDK` in `release-artifacts.yml` with a read-only deploy key, the
+`signed-release` secret `XCODE_SDK_DEPLOY_KEY`, so only runs on `main` can.
+
+**After an Xcode update**, on a Mac with the new Xcode installed (it copies files and builds
+nothing):
+
+```sh
+script/bootstrap-xcode-sdk.sh                       # /Applications/Xcode.app
+script/bootstrap-xcode-sdk.sh /path/to/Xcode.app
+```
+
+It adds the new folder to `eli0shin/xcode-sdk` (a folder already there is left alone) and prints
+the two values to set in `release-artifacts.yml`'s `env` in a PR: `XCODE_SDK`, the folder, and
+`SWIFT_VERSION`, that Xcode's Swift, which swift.org's Linux toolchain of the same version matches.
+It adds a deploy key only when `signed-release` has none. `--notary-key <AuthKey_XXXXXXXXXX.p8>`
+also sets the App Store Connect API key ([Signing](#signing)); the first run, on 2026-12-21, set it
+and created the repository.
+
+### Checking the published download
+
+What only macOS can check runs afterwards, on the download as published:
+`script/check-release-download.sh <dmg> <version> <commit> [notarized|ad-hoc]` checks the SHA-256,
+`hdiutil verify`, the `.dmg`'s and the app's signatures (`codesign --verify --deep --strict`, the
+hardened runtime, the Developer ID), `spctl` and the stapled tickets, the arm64 binaries and the
+files, then copies the app off the `.dmg` as `install.sh` does and runs the app's and the CLI's
+`--version`, which must report the version and the tag's commit. It starts no AeroSpace.
+
+The `macos-check` job runs it on a `macos-latest` runner once the `dmg` job has uploaded the
+download. It's best effort: nothing waits for it, and it never removes or replaces what was
+published. When it fails, the run fails with a "macOS check failed" annotation and its summary
+says so, and the release stays as it is; fixing it is a new release. When GitHub never gives it a
+runner in a `version` run, `rerun-unacquired.yml` re-runs it like the release's other jobs. The
+same script checks a download by hand on a Mac.
+
 ## Signing
 
-Signing uses the standard's six secrets, by the same names, as secrets of the GitHub environment
-`signed-release` (Settings > Environments), not repository secrets:
+Signing and notarizing use these secrets of the GitHub environment `signed-release` (Settings >
+Environments), not repository secrets:
 
 | Secret | What |
 | --- | --- |
 | `DEVELOPMENT_ID_CERTIFICATE_BASE64` | The Developer ID Application certificate and its private key, a .p12, base64 |
 | `DEVELOPMENT_ID_CERTIFICATE_PASSWORD` | The .p12's password |
-| `DEVELOPER_ID_APPLICATION_IDENTITY` | `Developer ID Application: <name> (<team ID>)` |
 | `APPLE_TEAM_ID` | The 10-character team ID |
-| `NOTARY_APPLE_ID` | The Apple ID notarytool signs in with |
-| `NOTARY_APP_SPECIFIC_PASSWORD` | An app-specific password for that Apple ID |
+| `APP_STORE_CONNECT_API_KEY_ID` | The App Store Connect API team key notarizing uses (`492QYC8H8J`, "GIthub Actions", Horde's) |
+| `APP_STORE_CONNECT_API_ISSUER_ID` | That key's issuer ID |
+| `APP_STORE_CONNECT_API_KEY_P8` | That key's private key, the `.p8` file's contents |
+| `XCODE_SDK_DEPLOY_KEY` | The read-only deploy key of `eli0shin/xcode-sdk` ([The Xcode SDK](#the-xcode-sdk)) |
 
-The environment's deployment branch policy allows only `main`, and the `macos` job names it, so
-only a run on `main` gets the secrets. `version.yml` passes all six to the workflow it calls.
+The environment's deployment branch policy allows only `main`, and the `dmg` job names it, so only
+a run on `main` gets the secrets. `version.yml` passes them to the workflow it calls. rcodesign
+signs with the .p12 and notarizes through Apple's Notary API with the API key; `signed-release`
+also holds `DEVELOPER_ID_APPLICATION_IDENTITY`, `NOTARY_APPLE_ID` and
+`NOTARY_APP_SPECIFIC_PASSWORD`, which only the Mac build used.
 
-- **All six set:** the app, the CLI and the `.dmg` are signed with the Developer ID and a secure
-  timestamp; the app and the `.dmg` are notarized and stapled. A rejected notarization fails the job.
+- **The six signing secrets set:** the app, the CLI and the `.dmg` are signed with the Developer
+  ID and a secure timestamp; the app and the `.dmg` are notarized and stapled. A rejected
+  notarization fails the job.
 - **None set:** everything is signed ad hoc, still with the hardened runtime, and the `.dmg` isn't
   signed. The release notes' Install section says in bold that it isn't notarized, and the job
   summary and a warning annotation say it too.
 - **Some set:** the job fails and names the missing ones.
+- `XCODE_SDK_DEPLOY_KEY` is needed either way: without the SDK nothing builds.
 
 **The Accessibility permission.** macOS keeps it for the app's designated requirement, which for a
 Developer ID build is its bundle identifier and team: every release signed with the same
@@ -192,8 +281,8 @@ which of these applies.
 
 ### Setting the secrets
 
-`script/bootstrap-release-secrets.sh` sets all six in eli0shin/AeroSpace's `signed-release`
-environment:
+`script/bootstrap-release-secrets.sh` sets the Developer ID's secrets in eli0shin/AeroSpace's
+`signed-release` environment (and the Apple ID ones the Mac build used):
 
 ```sh
 script/bootstrap-release-secrets.sh              # export the identity from your login keychain
@@ -207,17 +296,16 @@ Security > App-Specific Passwords). It shows what it's about to set and asks fir
 environment deployable from `main` only, and lists any same-named repository secrets to delete.
 Nothing is written to disk and no value goes on a command line. It's safe to run again.
 
-### Checking it without the secrets
+`script/bootstrap-xcode-sdk.sh --notary-key <AuthKey_XXXXXXXXXX.p8>` sets the App Store Connect
+API key and, the first time, `XCODE_SDK_DEPLOY_KEY` ([The Xcode SDK](#the-xcode-sdk)).
 
-- `script/release-macos.sh` builds the release with no secrets, signed ad hoc, into
-  `.release/dist`, with every check the release job runs. It needs a clean working tree (as
-  `build-release.sh` does) and Ruby 3 for the man pages.
-- `script/release-signing-dry-run.sh` runs the Developer ID path with a throwaway self-signed
-  "Developer ID Application: AeroSpace dry run (DRYRUN0000)" certificate, up to notarization, and
-  checks every signature, timestamp and hardened runtime in the `.dmg`.
+### What only a real run shows
 
-What only a real run shows: the Developer ID chain on the runner, notarytool's credentials,
-notarization and stapling, and `spctl`'s verdict.
+The release can't be built off `main`: the SDK's deploy key and the signing secrets are only in
+`signed-release`, and the build only runs on Linux, never on Eli's Macs. A change to the release's
+build is proven by the next release, or by building an existing release's download again by hand
+(which replaces its files, so only with Eli's say). `script/check-release-download.sh` checks any
+download on a Mac.
 
 ## Installing and updating
 
@@ -330,14 +418,11 @@ an update macOS asks for the permission again, as AeroSpace does at any start wi
 
 ## Left for Eli
 
-1. Run `script/bootstrap-release-secrets.sh` once and pick the Developer ID Application identity
-   MacParakeet and Horde sign with; it's in the personal Mac's login keychain. Make an
-   app-specific password for AeroSpace when it asks.
-2. Merge the version PR. The release's artifacts job builds, notarizes and uploads the `.dmg`; its
-   summary says whether it was notarized. A release made before the secrets were set can be redone
-   with `gh workflow run release-artifacts.yml -f tag=v<version>`.
-3. On each Mac: quit AeroSpace, `brew uninstall --cask aerospace`, run `install.sh`, open
-   `~/Applications/AeroSpace.app` and grant it the Accessibility permission once.
+1. After each Xcode update: `script/bootstrap-xcode-sdk.sh`, then a PR setting the `XCODE_SDK` and
+   `SWIFT_VERSION` it prints ([The Xcode SDK](#the-xcode-sdk)).
+2. On a new Mac: run `install.sh`, open `~/Applications/AeroSpace.app` and grant it the
+   Accessibility permission once (after quitting AeroSpace and `brew uninstall --cask aerospace`
+   if Homebrew's upstream cask is there).
 
 ## Repository settings
 

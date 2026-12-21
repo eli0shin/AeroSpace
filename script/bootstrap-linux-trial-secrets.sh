@@ -4,8 +4,9 @@
 # on a Mac with Xcode:
 #
 #   1. Copies the part of Xcode that xtool builds with (the macOS, iOS and simulator SDKs and the
-#      Swift and clang resources, about 2 GB, under 1 GB compressed) from Xcode.app into a private
-#      repository, eli0shin/xcode-sdk, in parts under GitHub's 100 MB file limit. It builds nothing.
+#      Swift and clang resources: 1.9 GB unpacked on Linux, 0.6 GB on APFS, which compresses it,
+#      and about 250 MB as the zstd tarball pushed) from Xcode.app into a private repository,
+#      eli0shin/xcode-sdk, in parts under GitHub's 100 MB file limit. It builds nothing.
 #   2. Gives that repository a read-only deploy key and puts the key in AeroSpace's signed-release
 #      environment as XCODE_SDK_DEPLOY_KEY, so only runs on main can fetch it.
 #   3. Puts an App Store Connect API key in signed-release (APP_STORE_CONNECT_API_KEY_ID,

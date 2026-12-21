@@ -136,6 +136,8 @@ cat >> "$project/project.yml" << 'EOF'
           PRODUCT_BUNDLE_IDENTIFIER: bobko.aerospace.cli
           SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
           GCC_TREAT_WARNINGS_AS_ERRORS: YES
+          # Package.swift's swiftSettings for Cli, which build-release-cli.sh's swift build uses
+          OTHER_SWIFT_FLAGS: $(inherited) -enable-upcoming-feature NonisolatedNonsendingByDefault -strict-memory-safety
           OTHER_LDFLAGS: $(inherited) $(AEROSPACE_BUILD_INFO_LDFLAGS)
 
 schemes:

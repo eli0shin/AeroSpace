@@ -44,13 +44,15 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - id: cache
-        uses: actions/cache@v6.1.0
+      # The patched xtool takes about 20 minutes to build: it's cached on its own, saved as soon as
+      # it's built. The other tools take a few minutes and are built every run.
+      - id: xtool-cache
+        uses: actions/cache/restore@v6.1.0
         with:
-          path: ${{ runner.temp }}/tools
-          key: linux-trial-tools-${{ env.XTOOL_REF }}-${{ env.XCODEGEN_REF }}-${{ env.RCODESIGN_VERSION }}-${{ env.LIBDMG_HFSPLUS_COMMIT }}-${{ hashFiles('script/trial-linux-xtool.patch') }}
+          path: ${{ runner.temp }}/tools/xtool
+          key: linux-trial-xtool-${{ env.XTOOL_REF }}-${{ hashFiles('script/trial-linux-xtool.patch') }}
       - name: xtool (patched)
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.xtool-cache.outputs.cache-hit != 'true'
         run: |
           # xtool's own Linux build (its Dockerfile builds libimobiledevice and the AppImage), with
           # script/trial-linux-xtool.patch: package products of an Xcode project link like SwiftPM's.
@@ -68,19 +70,22 @@ jobs:
           "$RUNNER_TEMP/xtool/packages/xtool-x86_64.AppImage" --appimage-extract > /dev/null # no FUSE needed
           mv squashfs-root xtool
           ./xtool/AppRun --version
+      - if: steps.xtool-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/tools/xtool
+          key: ${{ steps.xtool-cache.outputs.cache-primary-key }}
       - name: xcodegen
-        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           git clone -q --depth 1 --branch "$XCODEGEN_REF" https://github.com/yonaskolb/XcodeGen "$RUNNER_TEMP/xcodegen-src"
           docker run --rm -v "$RUNNER_TEMP/xcodegen-src:/src" -w /src "swift:$SWIFT_VERSION-noble" \
             swift build -c release --product xcodegen --static-swift-stdlib
           bin=$RUNNER_TEMP/xcodegen-src/.build/release
           mkdir -p "$RUNNER_TEMP/tools/xcodegen"
-          sudo cp -a "$bin/xcodegen" "$bin"/*.resources "$RUNNER_TEMP/tools/xcodegen/"
+          sudo cp -a "$bin/xcodegen" "$bin"/*.bundle "$RUNNER_TEMP/tools/xcodegen/" # its SettingPresets
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/tools/xcodegen"
           "$RUNNER_TEMP/tools/xcodegen/xcodegen" --version
       - name: rcodesign, libdmg-hfsplus
-        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq cmake zlib1g-dev libbz2-dev liblzma-dev libssl-dev > /dev/null

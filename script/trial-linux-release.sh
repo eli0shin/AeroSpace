@@ -161,8 +161,9 @@ xtool_log=$out/xtool-build.log
     grep -vE '^(\x1b\[2K)?\[[0-9.]+%\]' >&2 || true
 built_app=$(sed -n 's/^Wrote to //p' "$xtool_log" | tail -1)
 [[ -n $built_app && -d $built_app ]] || fail "xtool built no app (log: $xtool_log)"
-cli=$(dirname "$built_app")/aerospace
-[[ -f $cli ]] || fail "xtool built no CLI beside the app at $cli"
+# xtool copies only the app out of its install root (DSTROOT, INSTALL_PATH=/); the tool stays there.
+cli=$(find "$project/xtool/.xtool-tmp/Install" -type f -name aerospace -perm -u+x -print -quit)
+[[ -n $cli ]] || fail "xtool installed no CLI under $project/xtool/.xtool-tmp/Install"
 darwin_bin=${XTOOL_DARWIN_TOOLCHAIN:-$HOME/.config/xtool/components/darwin-toolchain}/bin
 [[ -x $darwin_bin/lipo ]] || fail "no xtool Darwin toolchain at $darwin_bin"
 

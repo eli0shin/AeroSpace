@@ -1,0 +1,237 @@
+{
+  "note": "Real: v1.1.1's version run 50113734215, attempt 7: a person cancelled the run while `artifacts / macos` waited for a runner. Nothing is re-run.",
+  "run": {
+    "conclusion": "cancelled",
+    "event": "push",
+    "head_branch": "main",
+    "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50113734215",
+    "id": 50113734215,
+    "name": "version",
+    "run_attempt": 7,
+    "run_number": 11,
+    "status": "completed",
+    "workflow_id": 457452819
+  },
+  "jobs": {
+    "total_count": 3,
+    "jobs": [
+      {
+        "id": 154582855587,
+        "run_id": 50113734215,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/runs/50113734215",
+        "run_attempt": 7,
+        "node_id": "CR_kwDOWWlD088AAAAj_dsvow",
+        "head_sha": "efc480f73d0fd314e9207bd76318eed7f03aeeb7",
+        "url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/jobs/154582855587",
+        "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50113734215/job/154582855587",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-17T18:58:18Z",
+        "started_at": "2026-12-17T17:26:35Z",
+        "completed_at": "2026-12-17T17:26:49Z",
+        "name": "version",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T17:26:36Z",
+            "completed_at": "2026-12-17T17:26:37Z"
+          },
+          {
+            "name": "Run actions/checkout@v7.0.1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T17:26:37Z",
+            "completed_at": "2026-12-17T17:26:40Z"
+          },
+          {
+            "name": "Run oven-sh/setup-bun@v2.2.0",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T17:26:40Z",
+            "completed_at": "2026-12-17T17:26:42Z"
+          },
+          {
+            "name": "install",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4,
+            "started_at": "2026-12-17T17:26:42Z",
+            "completed_at": "2026-12-17T17:26:42Z"
+          },
+          {
+            "name": "version PR or release",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5,
+            "started_at": "2026-12-17T17:26:42Z",
+            "completed_at": "2026-12-17T17:26:45Z"
+          },
+          {
+            "name": "release tag",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-17T17:26:45Z",
+            "completed_at": "2026-12-17T17:26:45Z"
+          },
+          {
+            "name": "Post Run oven-sh/setup-bun@v2.2.0",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11,
+            "started_at": "2026-12-17T17:26:45Z",
+            "completed_at": "2026-12-17T17:26:45Z"
+          },
+          {
+            "name": "Post Run actions/checkout@v7.0.1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12,
+            "started_at": "2026-12-17T17:26:45Z",
+            "completed_at": "2026-12-17T17:26:46Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13,
+            "started_at": "2026-12-17T17:26:46Z",
+            "completed_at": "2026-12-17T17:26:46Z"
+          }
+        ],
+        "check_run_url": "https://api.github.com/repos/eli0shin/AeroSpace/check-runs/154582855587",
+        "labels": [
+          "ubuntu-latest"
+        ],
+        "runner_id": 1000010773,
+        "runner_name": "GitHub Actions 1000010773",
+        "runner_group_id": null,
+        "runner_group_name": "GitHub Actions"
+      },
+      {
+        "id": 154582857449,
+        "run_id": 50113734215,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/runs/50113734215",
+        "run_attempt": 7,
+        "node_id": "CR_kwDOWWlD088AAAAj_ds26Q",
+        "head_sha": "efc480f73d0fd314e9207bd76318eed7f03aeeb7",
+        "url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/jobs/154582857449",
+        "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50113734215/job/154582857449",
+        "status": "completed",
+        "conclusion": "success",
+        "created_at": "2026-12-17T18:58:18Z",
+        "started_at": "2026-12-17T17:26:51Z",
+        "completed_at": "2026-12-17T17:26:58Z",
+        "name": "artifacts / check",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-17T17:26:52Z",
+            "completed_at": "2026-12-17T17:26:52Z"
+          },
+          {
+            "name": "Run actions/checkout@v7.0.1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-17T17:26:52Z",
+            "completed_at": "2026-12-17T17:26:54Z"
+          },
+          {
+            "name": "release",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-17T17:26:54Z",
+            "completed_at": "2026-12-17T17:26:55Z"
+          },
+          {
+            "name": "Post Run actions/checkout@v7.0.1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6,
+            "started_at": "2026-12-17T17:26:55Z",
+            "completed_at": "2026-12-17T17:26:55Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 7,
+            "started_at": "2026-12-17T17:26:55Z",
+            "completed_at": "2026-12-17T17:26:55Z"
+          }
+        ],
+        "check_run_url": "https://api.github.com/repos/eli0shin/AeroSpace/check-runs/154582857449",
+        "labels": [
+          "ubuntu-latest"
+        ],
+        "runner_id": 1000010775,
+        "runner_name": "GitHub Actions 1000010775",
+        "runner_group_id": null,
+        "runner_group_name": "GitHub Actions"
+      },
+      {
+        "id": 154582859295,
+        "run_id": 50113734215,
+        "workflow_name": "version",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/runs/50113734215",
+        "run_attempt": 7,
+        "node_id": "CR_kwDOWWlD088AAAAj_ds-Hw",
+        "head_sha": "efc480f73d0fd314e9207bd76318eed7f03aeeb7",
+        "url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/jobs/154582859295",
+        "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50113734215/job/154582859295",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "created_at": "2026-12-17T18:58:18Z",
+        "started_at": "2026-12-17T18:58:18Z",
+        "completed_at": "2026-12-17T19:10:21Z",
+        "name": "artifacts / macos",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/eli0shin/AeroSpace/check-runs/154582859295",
+        "labels": [
+          "xcode-27"
+        ],
+        "runner_id": 0,
+        "runner_name": "",
+        "runner_group_id": 0,
+        "runner_group_name": ""
+      }
+    ]
+  },
+  "annotations": {
+    "154582859295": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/eli0shin/AeroSpace/blob/efc480f73d0fd314e9207bd76318eed7f03aeeb7/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The run was canceled by @eli0shin.",
+        "raw_details": ""
+      }
+    ]
+  },
+  "newest_run_id": 50113734215,
+  "expect": {
+    "action": "none",
+    "jobs": [],
+    "reason": "no job"
+  }
+}

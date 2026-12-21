@@ -1,0 +1,37 @@
+name: rerun unacquired
+
+# When a ci or version run finishes without passing, re-runs its jobs GitHub cancelled for never
+# getting a runner, and nothing else. dev-docs/release.md, "Jobs GitHub never started".
+
+on:
+  workflow_run:
+    workflows: [ci, version]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: script/rerun-unacquired
+          sparse-checkout-cone-mode: false
+      - name: re-run jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: script/rerun-unacquired github "$RUN_ID" "$RUN_ATTEMPT"

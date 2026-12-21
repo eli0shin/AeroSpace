@@ -75,12 +75,52 @@ included.
 
 - A PR merges on its review and on the checks that run on Linux (`changeset check`), not on
   `test`. A `test` that fails is still a failure to fix; one that never got a runner isn't waited
-  for.
+  for, and is re-run automatically ([Jobs GitHub never started](#jobs-github-never-started)).
 - Nothing in the release path depends on a macOS test job: `version.yml` and
   `release-artifacts.yml` neither call `ci.yml` nor wait for its runs. The release's own
   `macos` job builds the download; it runs no tests.
 - The repository has no branch protection or ruleset on `main`, so GitHub requires no check. Keep
   it that way: never make `test` a required check.
+
+## Jobs GitHub never started
+
+GitHub's arm64 macOS pool often never hands a queued job a runner, and cancels it about 15
+minutes later with the annotation "The job was not acquired by Runner of type hosted even after
+multiple attempts", lately beside "Due to capacity constraints, jobs targeting macOS arm64 runners
+may experience longer queue times." v1.1.1's `artifacts / macos` (version run 50113734215) went
+unacquired six times on 2026-12-17 and v1.1.2's (version run 50823729834) four times on
+2026-12-21, each re-run by hand, and `main`'s `ci` runs the same.
+
+`rerun-unacquired.yml` re-runs them automatically when a `ci` or `version` run finishes without
+passing, on PRs and `main` alike. It's Horde's (eli0shin/horde's `docs/ci.md`, "Jobs GitHub never
+started"), `script/rerun-unacquired`:
+
+- **Only a job that never started counts**: cancelled, with no runner, no steps, and that
+  annotation. A job that ran and failed, or was cancelled for anything else (a newer push's
+  concurrency, a person, a timeout), never starts a re-run, and the run stays as it is.
+- **Re-run failed jobs**, as the button does, when every failed job is one that never started.
+  When another job failed as well, only the jobs that never started are re-run (each with its
+  dependents), so the real failure stays.
+- **At most twice per run.** Attempts 1 and 2 may be re-run; attempt 3 is left failed, and a
+  release still without its download is re-run by hand (`gh run rerun <run> --failed`).
+- **Not over a newer run.** A `ci` re-run joins its concurrency group and would cancel a newer
+  push's run, and the `version` job would version or tag from an older `main`, so neither is re-run
+  once a newer run of its workflow has started on the branch. The release's own jobs
+  (`artifacts / …`) build their tag, so they're re-run anyway.
+- **It waits for its own attempt.** GitHub starts no workflow for something `GITHUB_TOKEN` did, so
+  the attempt it starts may never start this workflow again. It waits for that attempt to finish
+  (up to 130 minutes, looking every minute) and looks at it the same way, which is how a second
+  re-run happens. Runs of it for the same run take turns, so if GitHub does start it for that
+  attempt, that run finds the attempt already handled.
+- **The job summary says what it did**: each job that never started, with its annotation, and what
+  it re-ran, or why it re-ran nothing.
+
+A workflow that starts on another run always runs from `main`, so a change to it takes effect
+once merged and can't be tried on a PR. Its tests, `script/rerun_unacquired_test.py`, which
+`./test.sh` runs, take its place: `plan` against AeroSpace's own runs in
+`script/fixtures/rerun-unacquired/` (each fixture's `note` says which are real and which built),
+and the re-run loop against a fake GitHub. `script/rerun-unacquired plan <fixture>` prints what it
+would do with one.
 
 ## The download
 

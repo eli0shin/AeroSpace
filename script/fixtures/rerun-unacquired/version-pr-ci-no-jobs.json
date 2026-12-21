@@ -1,0 +1,26 @@
+{
+  "note": "Real: the version PR's ci run 50817133673, which failed without starting any job. Nothing is re-run.",
+  "run": {
+    "conclusion": "failure",
+    "event": "pull_request",
+    "head_branch": "changeset-release/main",
+    "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50817133673",
+    "id": 50817133673,
+    "name": "ci",
+    "run_attempt": 1,
+    "run_number": 55,
+    "status": "completed",
+    "workflow_id": 457378713
+  },
+  "jobs": {
+    "total_count": 0,
+    "jobs": []
+  },
+  "annotations": {},
+  "newest_run_id": 50817133673,
+  "expect": {
+    "action": "none",
+    "jobs": [],
+    "reason": "no job"
+  }
+}

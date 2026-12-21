@@ -10,6 +10,8 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/release-artifacts.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/rerun-unacquired.yml':
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/version.yml':
         - 'actions/checkout@v7.0.1'
         - 'changesets/action@v2.1.2'

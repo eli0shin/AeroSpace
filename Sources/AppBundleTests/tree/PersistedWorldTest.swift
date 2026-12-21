@@ -132,6 +132,64 @@ struct PersistedWorldTest {
         )
     }
 
+    /// The screen locks, AeroSpace drops every window (their apps report none while the screen is locked), and AeroSpace
+    /// stops before the screen is unlocked
+    @Test func testWindowsDroppedByTheLockScreenAreRestoredAfterARestart() throws {
+        resetClosedWindowsCache()
+        let a = Workspace.get(byName: "a")
+        let b = Workspace.get(byName: "b")
+        let first = TestWindow.new(id: 1, parent: a.rootTilingContainer)
+        let second = TestWindow.new(id: 2, parent: b.floatingWindowsContainer)
+        #expect(a.focusWorkspace())
+        dropAsTheLockScreenDoes(first)
+        dropAsTheLockScreenDoes(second)
+        let file = PersistedWorldFile(url: try temporaryFileUrl())
+        try file.save(capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a"))
+
+        setUpWorkspacesForTests()
+        restorePersistedWorld(try #require(file.load(bootSessionId: "boot-a")))
+
+        assertEquals(
+            windowToRestore(pid: 0, windowId: 1, appBundleId: testAppBundleId),
+            PersistedWindow(pid: 0, windowId: 1, appBundleId: testAppBundleId, workspace: "a", isFloating: false),
+        )
+        assertEquals(
+            windowToRestore(pid: 0, windowId: 2, appBundleId: testAppBundleId),
+            PersistedWindow(pid: 0, windowId: 2, appBundleId: testAppBundleId, workspace: "b", isFloating: true),
+        )
+    }
+
+    @Test func testDroppedWindowIsForgottenOnceTheClosedWindowsCacheIsReset() {
+        resetClosedWindowsCache()
+        dropAsTheLockScreenDoes(TestWindow.new(id: 1, parent: Workspace.get(byName: "a").rootTilingContainer))
+        assertEquals(capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a").windows.count, 1)
+
+        // A command changed the layout, so the window won't come back to it and was closed for real
+        resetClosedWindowsCache()
+
+        assertEquals(capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a").windows, [])
+    }
+
+    @Test func testDroppedWindowIsForgottenOnceItsAppQuits() {
+        resetClosedWindowsCache()
+        dropAsTheLockScreenDoes(TestWindow.new(id: 1, parent: Workspace.get(byName: "a").rootTilingContainer))
+
+        assertEquals(capturePersistedWorld(isProcessAlive: { _ in false }, bootSessionId: "boot-a").windows, [])
+    }
+
+    @Test func testDroppedWindowThatCameBackIsSavedWhereItIsNow() {
+        resetClosedWindowsCache()
+        let window = TestWindow.new(id: 1, parent: Workspace.get(byName: "a").rootTilingContainer)
+        dropAsTheLockScreenDoes(window)
+
+        window.bind(to: Workspace.get(byName: "b").rootTilingContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+
+        assertEquals(
+            capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a").windows,
+            [PersistedWindow(pid: 0, windowId: 1, appBundleId: testAppBundleId, workspace: "b", isFloating: false)],
+        )
+    }
+
     @Test func testRestoredWindowKeepsTheLayoutItHadBeforeTheRestart() {
         // An on-window-detected callback tiled the dialog before the restart and doesn't run for it again
         assertEquals(newWindowPlacement(.dialog, restoredIsFloating: false), .tiling)
@@ -159,6 +217,13 @@ struct PersistedWorldTest {
         assertNil(PersistedWorldFile(url: url).load(bootSessionId: "boot-a"))
         try Data("{".utf8).write(to: url)
         assertNil(PersistedWorldFile(url: url).load(bootSessionId: "boot-a"))
+    }
+
+    /// What MacWindow.garbageCollect does with a window missing from its running app's window list
+    private func dropAsTheLockScreenDoes(_ window: TestWindow) {
+        cacheClosedWindowIfNeeded()
+        rememberDroppedWindowOfRunningApp(window)
+        window.unbindFromParent()
     }
 
     private func worldWithWindows(_ windows: [PersistedWindow]) -> PersistedWorld {

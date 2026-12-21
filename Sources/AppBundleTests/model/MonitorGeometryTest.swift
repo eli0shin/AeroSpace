@@ -98,6 +98,36 @@ struct MonitorGeometryTest {
             assertEquals(workspace.rootTilingContainer.vWeight, 950)
         }
     }
+
+    /// The work Mac crashed while the external monitor was unplugged and plugged back in: a refresh saw
+    /// two screens at (0, 0)
+    @Test func testScreensSharingACornerWhileDisplaysAreReconfigured() {
+        let focusedWorkspace = globalFocus.workspace
+        let mainMonitor = focusedWorkspace.nodeMonitorInfo.orDie().toMonitorOrRearrangeMonitors()
+        defer { gcMonitors() }
+
+        let external = ResizedMonitorInfo(name: "External", rect: Rect(topLeftX: 0, topLeftY: 0, width: 2560, height: 1440))
+        let builtInAtMain = ResizedMonitorInfo(name: "Built-in", rect: Rect(topLeftX: 0, topLeftY: 0, width: 1280, height: 800))
+        let builtInBelow = ResizedMonitorInfo(name: "Built-in", rect: Rect(topLeftX: 2166, topLeftY: 1440, width: 1280, height: 800))
+
+        // The external monitor is unplugged: the built-in screen alone at (0, 0)
+        gcMonitors([builtInAtMain])
+        // It comes back: for a moment, both screens are at (0, 0)
+        gcMonitors([external, builtInAtMain])
+
+        assertEquals(Monitor.all.count, 1)
+        assertTrue(Monitor.all.singleOrNil() === mainMonitor)
+        assertEquals(mainMonitor.info.rect.width, 2560)
+        assertTrue(builtInAtMain.toMonitorOrRearrangeMonitors() === mainMonitor)
+
+        // macOS reports them apart
+        gcMonitors([external, builtInBelow])
+
+        assertEquals(Monitor.all.count, 2)
+        assertTrue(external.toMonitorOrRearrangeMonitors() === mainMonitor)
+        assertTrue(focusedWorkspace.nodeMonitorInfo.orDie().toMonitorOrRearrangeMonitors() === mainMonitor)
+        assertEquals(builtInBelow.toMonitorOrRearrangeMonitors().info.rect.width, 1280)
+    }
 }
 
 private struct ResizedMonitorInfo: MonitorInfo {

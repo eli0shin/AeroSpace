@@ -125,7 +125,10 @@ final class MacWindow: Window {
             "workspace": .string(decisionLogPlacement),
             "appTerminated": .bool(macApp.nsApp.isTerminated),
         ], at: fileId)
-        if !skipClosedWindowsCache { cacheClosedWindowIfNeeded() }
+        if !skipClosedWindowsCache {
+            cacheClosedWindowIfNeeded()
+            if !macApp.nsApp.isTerminated { rememberDroppedWindowOfRunningApp(self) }
+        }
         let parent = unbindFromParent().parent
         let deadWindowWorkspace = parent.nodeWorkspace
         let focus = globalFocus

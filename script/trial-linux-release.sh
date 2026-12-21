@@ -73,7 +73,7 @@ trap cleanup EXIT
 step 'man pages'
 bundler install --quiet
 rm -rf .man && mkdir .man
-cp -r docs/*.adoc docs/assets docs/util docs/config-examples docs/docinfo.html docs/docinfo-footer.html .man
+cp -R docs/*.adoc docs/assets docs/util docs/config-examples docs/docinfo.html docs/docinfo-footer.html .man
 (
     cd .man
     bundler exec asciidoctor -b manpage aerospace*.adoc
@@ -180,8 +180,8 @@ rm -rf "$app/Contents/_CodeSignature"
 mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/man/man1"
 cp "$cli" "$app/Contents/Helpers/aerospace"
 cp .man/*.1 "$app/Contents/Resources/man/man1/"
-cp -r .shell-completion "$app/Contents/Resources/shell-completion"
-cp -r legal "$app/Contents/Resources/legal"
+cp -R .shell-completion "$app/Contents/Resources/shell-completion"
+cp -R legal "$app/Contents/Resources/legal"
 cp LICENSE.txt "$app/Contents/Resources/LICENSE.txt"
 cp install.sh "$app/Contents/Resources/install.sh"
 
@@ -307,7 +307,7 @@ for code in "$inside/Contents/MacOS/AeroSpace" "$inside/Contents/Helpers/aerospa
     [[ -e $code ]] || continue
     archs=$("$darwin_bin/lipo" -archs "$code")
     [[ $archs == arm64 ]] || fail "$(basename "$code") is \"$archs\", not arm64 alone"
-    strings "$code" | grep -Fq "$commit" || [[ $code == *.dylib ]] || fail "$(basename "$code") doesn't carry $commit"
+    [[ $code == *.dylib ]] || grep -Fq "$commit" < <(strings "$code") || fail "$(basename "$code") doesn't carry $commit"
 done
 reported=$(python3 -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["CFBundleShortVersionString"])' \
     "$inside/Contents/Info.plist")

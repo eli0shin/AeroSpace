@@ -1,5 +1,11 @@
 # aerospace
 
+## 1.1.3
+
+### Patch Changes
+
+- [#22](https://github.com/eli0shin/AeroSpace/pull/22) [`e4ad950`](https://github.com/eli0shin/AeroSpace/commit/e4ad9502bb5b61e1bf9f8b63d17c28df4383e87f) Thanks [@eli0shin](https://github.com/eli0shin)! - The download is built, signed and notarized on GitHub's Linux runners.
+
 ## 1.1.2
 
 ### Patch Changes

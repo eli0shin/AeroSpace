@@ -64,6 +64,24 @@ latest push to `main` has updated it: a run only tags when `main` has no changes
 A release's download can be built again by hand (after setting the secrets, say), from `main`:
 `gh workflow run release-artifacts.yml -f tag=v<version>`. Uploads replace the release's files.
 
+## CI
+
+The `ci` workflow's `test` job runs `./test.sh` (the build, Swift tests, install tests, lint and
+generated files) on one `macos-latest` runner for every PR and every push to `main`, and reports
+its failures there. It's best effort: no merge and no release waits for it. GitHub's macOS arm64
+runners often never start a job ("The job was not acquired by Runner of type hosted even after
+multiple attempts"), sometimes for hours, and a release must still go out then, the Mac release
+included.
+
+- A PR merges on its review and on the checks that run on Linux (`changeset check`), not on
+  `test`. A `test` that fails is still a failure to fix; one that never got a runner isn't waited
+  for.
+- Nothing in the release path depends on a macOS test job: `version.yml` and
+  `release-artifacts.yml` neither call `ci.yml` nor wait for its runs. The release's own
+  `macos` job builds the download; it runs no tests.
+- The repository has no branch protection or ruleset on `main`, so GitHub requires no check. Keep
+  it that way: never make `test` a required check.
+
 ## The download
 
 Each release has:

@@ -1,5 +1,11 @@
 # aerospace
 
+## 1.1.2
+
+### Patch Changes
+
+- [#16](https://github.com/eli0shin/AeroSpace/pull/16) [`46a30cd`](https://github.com/eli0shin/AeroSpace/commit/46a30cd5021db08a1b7d1325aefe2aadbd4006e8) Thanks [@eli0shin](https://github.com/eli0shin)! - Windows go back to their workspaces after AeroSpace stops while the screen is locked, and AeroSpace no longer crashes when a monitor is plugged in or unplugged and macOS briefly reports two screens in the same place.
+
 ## 1.1.1
 
 ### Patch Changes

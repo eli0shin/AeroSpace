@@ -1,0 +1,159 @@
+{
+  "note": "Built from main's ci run 50823729771's attempt 1 with a second job, `lint`, made up (ci has only `test` today) and failing: only `test` is re-run, lint's failure stays.",
+  "run": {
+    "conclusion": "failure",
+    "event": "push",
+    "head_branch": "main",
+    "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50823729771",
+    "id": 50823729771,
+    "name": "ci",
+    "run_attempt": 1,
+    "run_number": 56,
+    "status": "completed",
+    "workflow_id": 457378713
+  },
+  "jobs": {
+    "total_count": 2,
+    "jobs": [
+      {
+        "id": 156852954776,
+        "run_id": 50823729771,
+        "workflow_name": "ci",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/runs/50823729771",
+        "run_attempt": 1,
+        "node_id": "CR_kwDOWWlD088AAAAkhSommA",
+        "head_sha": "42a26ab2e4e58ffc7b356624a2763f7bbca3fad4",
+        "url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/jobs/156852954776",
+        "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50823729771/job/156852954776",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "created_at": "2026-12-21T14:35:44Z",
+        "started_at": "2026-12-21T14:35:44Z",
+        "completed_at": "2026-12-21T14:50:45Z",
+        "name": "test",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/eli0shin/AeroSpace/check-runs/156852954776",
+        "labels": [
+          "macos-latest"
+        ],
+        "runner_id": 0,
+        "runner_name": "",
+        "runner_group_id": 0,
+        "runner_group_name": ""
+      },
+      {
+        "id": 156850613354,
+        "run_id": 50816997168,
+        "workflow_name": "ci",
+        "head_branch": "main",
+        "run_url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/runs/50816997168",
+        "run_attempt": 2,
+        "node_id": "CR_kwDOWWlD088AAAAkhQZsaQ",
+        "head_sha": "46a30cd5021db08a1b7d1325aefe2aadbd4006e8",
+        "url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/jobs/156850613353",
+        "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50816997168/job/156850613353",
+        "status": "completed",
+        "conclusion": "failure",
+        "created_at": "2026-12-21T14:32:15Z",
+        "started_at": "2026-12-21T14:32:17Z",
+        "completed_at": "2026-12-21T14:35:43Z",
+        "name": "lint",
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1,
+            "started_at": "2026-12-21T14:32:18Z",
+            "completed_at": "2026-12-21T14:32:19Z"
+          },
+          {
+            "name": "Run actions/checkout@v7.0.1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2,
+            "started_at": "2026-12-21T14:32:19Z",
+            "completed_at": "2026-12-21T14:32:22Z"
+          },
+          {
+            "name": "toolchain",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3,
+            "started_at": "2026-12-21T14:32:22Z",
+            "completed_at": "2026-12-21T14:34:00Z"
+          },
+          {
+            "name": "./test.sh",
+            "status": "completed",
+            "conclusion": "cancelled",
+            "number": 4,
+            "started_at": "2026-12-21T14:34:00Z",
+            "completed_at": "2026-12-21T14:35:33Z"
+          },
+          {
+            "name": "Post Run actions/checkout@v7.0.1",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8,
+            "started_at": "2026-12-21T14:35:33Z",
+            "completed_at": "2026-12-21T14:35:35Z"
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "failure",
+            "number": 9,
+            "started_at": "2026-12-21T14:35:35Z",
+            "completed_at": "2026-12-21T14:35:43Z"
+          }
+        ],
+        "check_run_url": "https://api.github.com/repos/eli0shin/AeroSpace/check-runs/156850613353",
+        "labels": [
+          "ubuntu-latest"
+        ],
+        "runner_id": 1000010960,
+        "runner_name": "GitHub Actions 1000010960",
+        "runner_group_id": 0,
+        "runner_group_name": "GitHub Actions"
+      }
+    ]
+  },
+  "annotations": {
+    "156852954776": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/eli0shin/AeroSpace/blob/42a26ab2e4e58ffc7b356624a2763f7bbca3fad4/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts",
+        "raw_details": ""
+      },
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/eli0shin/AeroSpace/blob/42a26ab2e4e58ffc7b356624a2763f7bbca3fad4/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "notice",
+        "title": "",
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.",
+        "raw_details": ""
+      }
+    ]
+  },
+  "newest_run_id": 50823729771,
+  "expect": {
+    "action": "rerun-jobs",
+    "jobs": [
+      "test"
+    ],
+    "reason": "`lint` (failure) stays"
+  }
+}

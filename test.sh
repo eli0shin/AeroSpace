@@ -12,6 +12,7 @@ export SWIFTPM_WARNINGS_AS_ERRORS=1
 ./.debug/aerospace --version | grep -q "0.0.0-SNAPSHOT SNAPSHOT"
 
 ./script/test-install.sh
+python3 script/rerun_unacquired_test.py
 
 ./lint.sh
 ./generate.sh

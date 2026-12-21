@@ -1,0 +1,83 @@
+{
+  "note": "Real: PR 15's ci run 50136001834, attempt 1, its `test` job never acquired.",
+  "run": {
+    "conclusion": "failure",
+    "event": "pull_request",
+    "head_branch": "014-ci-and-releases-run-on-macos-latest",
+    "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50136001834",
+    "id": 50136001834,
+    "name": "ci",
+    "run_attempt": 1,
+    "run_number": 51,
+    "status": "completed",
+    "workflow_id": 457378713
+  },
+  "jobs": {
+    "total_count": 1,
+    "jobs": [
+      {
+        "id": 154595588532,
+        "run_id": 50136001834,
+        "workflow_name": "ci",
+        "head_branch": "014-ci-and-releases-run-on-macos-latest",
+        "run_url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/runs/50136001834",
+        "run_attempt": 1,
+        "node_id": "CR_kwDOWWlD088AAAAj_p15tA",
+        "head_sha": "3238ad089eaa9949ae3f6e928de624b9ee6d6d76",
+        "url": "https://api.github.com/repos/eli0shin/AeroSpace/actions/jobs/154595588532",
+        "html_url": "https://github.com/eli0shin/AeroSpace/actions/runs/50136001834/job/154595588532",
+        "status": "completed",
+        "conclusion": "cancelled",
+        "created_at": "2026-12-17T19:16:09Z",
+        "started_at": "2026-12-17T19:16:09Z",
+        "completed_at": "2026-12-17T19:31:10Z",
+        "name": "test",
+        "steps": [],
+        "check_run_url": "https://api.github.com/repos/eli0shin/AeroSpace/check-runs/154595588532",
+        "labels": [
+          "macos-latest"
+        ],
+        "runner_id": 0,
+        "runner_name": "",
+        "runner_group_id": 0,
+        "runner_group_name": ""
+      }
+    ]
+  },
+  "annotations": {
+    "154595588532": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/eli0shin/AeroSpace/blob/3238ad089eaa9949ae3f6e928de624b9ee6d6d76/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts",
+        "raw_details": ""
+      },
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/eli0shin/AeroSpace/blob/3238ad089eaa9949ae3f6e928de624b9ee6d6d76/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "notice",
+        "title": "",
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.",
+        "raw_details": ""
+      }
+    ]
+  },
+  "newest_run_id": 50136001834,
+  "expect": {
+    "action": "rerun-failed",
+    "jobs": [
+      "test"
+    ],
+    "reason": "failed jobs"
+  }
+}

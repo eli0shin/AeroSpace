@@ -1,5 +1,11 @@
 # aerospace
 
+## 1.1.5
+
+### Patch Changes
+
+- [#26](https://github.com/eli0shin/AeroSpace/pull/26) [`04a5d6d`](https://github.com/eli0shin/AeroSpace/commit/04a5d6d0d15e02795268c62ae5a9745559154592) Thanks [@eli0shin](https://github.com/eli0shin)! - A window no longer shrinks to half width and back on its own when the Mac is busy: a minimized window stays out of the layout while its app is too slow to say that it's minimized. The decision log now records every change in the sizes AeroSpace gives windows.
+
 ## 1.1.4
 
 ### Patch Changes

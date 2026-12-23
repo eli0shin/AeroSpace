@@ -104,7 +104,7 @@ extension Shell where T == any Command {
                 return await withDecisionLogCommand(command.args.description) {
                     let start = ContinuousClock.now
                     let exitCode = Int32ExitCode(rawValue: await command.run(env, io).rawValue)
-                    if command.shouldResetClosedWindowsCache { resetClosedWindowsCache() }
+                    if command.shouldResetClosedWindowsCache { resetClosedWindowsCacheAfterCommand() }
                     await refreshModel_nonCancellable()
                     recordDecision("command", ["exitCode": .int(Int(exitCode.rawValue)), "ms": .double(start.duration(to: .now).milliseconds)])
                     return exitCode

@@ -322,6 +322,11 @@ private func unbindAndGetBindingDataForNewTilingWindow(_ workspace: Workspace, w
 
 @MainActor
 func runOnWindowDetected(ifConventional window: Window) async {
+    await keepingClosedWindowsCache { await runOnWindowDetectedCallbacks(ifConventional: window) }
+}
+
+@MainActor
+private func runOnWindowDetectedCallbacks(ifConventional window: Window) async {
     switch window.windowParentCases {
         case .tilingContainer, .floatingWindowsContainer, .macosMinimizedWindowsContainer,
              .macosFullscreenWindowsContainer, .macosHiddenAppsWindowsContainer:

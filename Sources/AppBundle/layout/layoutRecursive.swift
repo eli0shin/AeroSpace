@@ -4,11 +4,15 @@ import Common
 extension Workspace {
     @MainActor
     func layoutWorkspace() async throws { // todo revisit API
-        if isEffectivelyEmpty { return }
+        if isEffectivelyEmpty {
+            lastRecordedLayout = nil
+            return
+        }
         let rect = workspaceMonitorInfo.visibleRectPaddedByOuterGaps
         // If monitors are aligned vertically and the monitor below has smaller width, then macOS may not allow the
         // window on the upper monitor to take full width. rect.height - 1 resolves this problem
         // But I also faced this problem in monitors horizontal configuration. ¯\_(ツ)_/¯
+        defer { recordLayoutIfChanged(self) } // Also when canceled: the tiled windows are laid out before the first suspension
         try await layoutRecursive(rect.topLeftCorner, width: rect.width, height: rect.height - 1, virtual: rect, LayoutContext(self))
     }
 }
@@ -104,10 +108,15 @@ extension Window {
     }
 
     @MainActor
+    func fullscreenRect(on workspace: Workspace) -> Rect {
+        noOuterGapsInFullscreen
+            ? workspace.workspaceMonitorInfo.visibleRect
+            : workspace.workspaceMonitorInfo.visibleRectPaddedByOuterGaps
+    }
+
+    @MainActor
     fileprivate func layoutFullscreen(_ context: LayoutContext) {
-        let monitorRect = noOuterGapsInFullscreen
-            ? context.workspace.workspaceMonitorInfo.visibleRect
-            : context.workspace.workspaceMonitorInfo.visibleRectPaddedByOuterGaps
+        let monitorRect = fullscreenRect(on: context.workspace)
         setAxFrame(monitorRect.topLeftCorner, CGSize(width: monitorRect.width, height: monitorRect.height))
     }
 }

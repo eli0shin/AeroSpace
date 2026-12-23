@@ -65,6 +65,7 @@ Windows are written as `{"id": <window id>, "app": "<bundle id, or app name>"}`.
 | `window-not-registered`     | A window was seen but the app didn't answer in time; it is retried later                                                                                                                                                                                                                         |
 | `window-dropped`            | AeroSpace stopped managing a window: the `workspace` it was on, whether the app had quit, `at`                                                                                                                                                                                                   |
 | `window-moved`              | A window is on a different workspace (or minimized, or a popup) than at the last checkpoint                                                                                                                                                                                                      |
+| `layout`                    | AeroSpace gave the tiled windows of a visible workspace other sizes or positions than last time: the `workspace`, and each of its `windows` with its `rect` (after `fullscreen` in AeroSpace's own fullscreen). A drag with the mouse is recorded once, when it ends                                  |
 | `apps-timed-out`            | Apps that didn't answer when AeroSpace listed their windows; their windows are kept as they are                                                                                                                                                                                                  |
 | `screens-share-a-corner`    | macOS reported more than one screen at the same top-left corner, usually for a moment while displays are reconfigured: the `screens` at each shared corner. The first screen at a corner stands for the others until macOS reports them apart. Recorded again only when the screens change     |
 | `ax`                        | An accessibility call (attribute reads and writes, notification subscriptions, actions) that timed out (1 s limit) or took longer than 200 ms: `app`, `call`, `ms`, `result`. These show which apps were slow when the CPU is starved                                                                                                                              |
@@ -119,6 +120,16 @@ All of AeroSpace's work happens in refresh sessions.
 | `restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow:)` | A window that closed recently came back (e.g. after the screen was locked) and AeroSpace restored the layout from before it closed |
 | `restorePersistedWorld(_:)`, `focusRestoredWorkspaceAfterStartup()` | AeroSpace started and restored the visible and focused workspaces saved before it stopped (see the `restore` entry). Windows put back on their saved workspace have a `window-registered` entry with the reason "restored after an AeroSpace restart" |
 | A command's `run` function                    | The command named in `command`                                                                                                               |
+
+## Explaining a size change
+
+1. Find the `layout` entry on the workspace near the time Eli gave. Its `windows` are everything tiled there: when a
+   window went to half width, the second one is what took the other half, even if it can't be seen.
+2. The `window-moved` or `window-registered` entry of that second window says where it came from, and the `session`'s
+   `cause` and `ax` entries say why. An app whose `AXFullScreen,AXMinimized` read timed out keeps its windows where
+   they are.
+3. With no `layout` entry at that time, AeroSpace didn't resize anything: the app or macOS did. The app's
+   `ax(AXResized)` shows up as a session's `cause` or in its `triggers`.
 
 ## Explaining a jump
 

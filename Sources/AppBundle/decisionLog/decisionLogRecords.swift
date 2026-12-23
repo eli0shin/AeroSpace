@@ -136,6 +136,23 @@ struct DecisionLogState: Equatable {
     lastCheckpointPlacements = placements
 }
 
+/// Records the size and position AeroSpace gave each tiled window of a workspace when they differ from the last time, so
+/// that a window that changes size on its own can be explained. A drag with the mouse is recorded once, when it ends.
+@MainActor func recordLayoutIfChanged(_ workspace: Workspace) {
+    if currentlyManipulatedWithMouseWindowId != nil { return }
+    let layout = DecisionLogValue.array(workspace.rootTilingContainer.allLeafWindowsRecursive.map { window in
+        .object([
+            .init(key: "window", value: window.decisionLogValue),
+            .init(key: "rect", value: window.isFullscreen
+                ? .string("fullscreen \(window.fullscreenRect(on: workspace).decisionLogDescription)")
+                : .string(window.lastAppliedLayoutPhysicalRect?.decisionLogDescription)),
+        ])
+    })
+    if layout == workspace.lastRecordedLayout { return }
+    workspace.lastRecordedLayout = layout
+    recordDecision("layout", ["workspace": .string(workspace.name), "windows": layout])
+}
+
 @MainActor func resetDecisionLogForTests() {
     lastCheckpointState = nil
     lastCheckpointPlacements = [:]

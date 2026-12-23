@@ -5,6 +5,9 @@ import Common
 final class TestWindow: Window, CustomStringConvertible {
     private var _rect: Rect?
     var isMacosFullscreenForTest = false
+    var isMacosMinimizedForTest = false
+    /// The app doesn't tell whether the window is minimized or fullscreen in time (kAXErrorCannotComplete)
+    var nativeStateReadTimesOut = false
 
     @MainActor
     private init(_ id: OpaqueWindowId, _ app: TestApp, _ parent: NonLeafTreeNodeObject, _ adaptiveWeight: CGFloat, _ rect: Rect?) {
@@ -49,7 +52,16 @@ final class TestWindow: Window, CustomStringConvertible {
         _rect.map { CGSize(width: $0.width, height: $0.height) }
     }
 
+    override func setAxFrame(_ topLeft: Point?, _ size: CGSize?) {
+        guard let topLeft = topLeft ?? _rect?.topLeftCorner, let size = size ?? _rect.map({ CGSize(width: $0.width, height: $0.height) }) else { return }
+        _rect = Rect(topLeftX: topLeft.x, topLeftY: topLeft.y, width: size.width, height: size.height)
+    }
+
     override func isMacosFullscreen(_ cm: CancellationMode) async throws -> Bool { isMacosFullscreenForTest }
+    override func isMacosMinimized(_ cm: CancellationMode) async throws -> Bool { isMacosMinimizedForTest }
+    override func getMacosWindowNativeState(_ cm: CancellationMode) async throws -> ResOrTimeout<MacosWindowNativeState> {
+        nativeStateReadTimesOut ? .timeout : try await super.getMacosWindowNativeState(cm)
+    }
 }
 
 extension OpaqueWindowId: ExpressibleByIntegerLiteral {

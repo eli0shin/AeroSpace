@@ -1,5 +1,11 @@
 # aerospace
 
+## 1.1.4
+
+### Patch Changes
+
+- [#24](https://github.com/eli0shin/AeroSpace/pull/24) [`45d650e`](https://github.com/eli0shin/AeroSpace/commit/45d650e0313027e17aa632d309eadcf03ccecf7d) Thanks [@eli0shin](https://github.com/eli0shin)! - Windows go back to their workspaces after the screen unlocks or a display reconnects, instead of all landing on the focused workspace when an on-window-detected callback runs for a window that comes back first, such as a minimized one.
+
 ## 1.1.3
 
 ### Patch Changes

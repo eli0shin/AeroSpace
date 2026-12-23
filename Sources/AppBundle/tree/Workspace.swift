@@ -6,6 +6,8 @@ import Common
 final class Workspace: TreeNode, NonLeafTreeNodeObject, Hashable, Comparable {
     let name: String
     nonisolated private let nameLogicalSegments: StringLogicalSegments
+    /// See recordLayoutIfChanged
+    var lastRecordedLayout: DecisionLogValue? = nil
 
     @MainActor private init(_ name: String) {
         self.name = name

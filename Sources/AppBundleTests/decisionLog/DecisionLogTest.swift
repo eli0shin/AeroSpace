@@ -51,6 +51,28 @@ struct DecisionLogTest {
         assertEquals(session["session"], focus["session"])
     }
 
+    @Test func testWindowSizesAreRecordedWhenTheyChange() async throws {
+        let workspace = Workspace.get(byName: "a")
+        TestWindow.new(id: 1001, parent: workspace.rootTilingContainer)
+        assertTrue(workspace.focusWorkspace())
+        try await workspace.layoutWorkspace()
+        clearEntries()
+
+        let second = TestWindow.new(id: 1002, parent: workspace.rootTilingContainer, adaptiveWeight: WEIGHT_AUTO)
+        try await withDecisionLogSession(.heavy, .ax("AXWindowCreated"), trigger: "test-app") {
+            try await workspace.layoutWorkspace()
+            try await workspace.layoutWorkspace()
+        }
+
+        let layout = try #require(entries(kind: "layout").singleOrNil())
+        assertEquals(layout["cause"], "ax(AXWindowCreated) test-app")
+        assertEquals(layout["workspace"], "a")
+        assertEquals(layout["windows"], .array([
+            .object([.init(key: "window", value: workspace.rootTilingContainer.allLeafWindowsRecursive[0].decisionLogValue), .init(key: "rect", value: "0,0 960x1079")]),
+            .object([.init(key: "window", value: second.decisionLogValue), .init(key: "rect", value: "960,0 960x1079")]),
+        ]))
+    }
+
     @Test func testStateChangeIsAttributedToTheCommandThatMadeItNotToItsCallback() async throws {
         config.onFocusChanged = .cmd(parseCommand(["true"]).cmdOrDie)
         assertTrue(Workspace.get(byName: "a").focusWorkspace())

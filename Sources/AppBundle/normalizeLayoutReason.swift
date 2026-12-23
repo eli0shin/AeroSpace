@@ -25,6 +25,10 @@ import Common
     let cm = CancellationMode.cancellable
     let states = try await windows.mapConcurrentlyOnMain(cm) { try await $0.getMacosWindowNativeState(cm) }
     for (window, state) in zip(windows, states) {
+        // The app didn't answer in time: a minimized or fullscreen window stays so until the app answers. Taking it for a
+        // normal window would tile a minimized window beside the visible ones. A window in the layout stays there, unless
+        // its app is hidden, which macOS tells without the app
+        guard let state = state.valueOrNilIfTimeout ?? (window.layoutReason == .standard ? .normal : nil) else { continue }
         let isMacosFullscreen = state == .nativeFullscreen
         let isMacosMinimized = state == .nativeMinimized
         let isMacosWindowOfHiddenApp = !isMacosFullscreen && !isMacosMinimized &&

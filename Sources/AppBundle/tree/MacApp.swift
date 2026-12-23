@@ -317,13 +317,15 @@ final class MacApp: AbstractApp {
         }
     }
 
-    func getMacosWindowNativeState(_ windowId: OpaqueWindowId, _ cm: CancellationMode) async throws -> MacosWindowNativeState? {
+    func getMacosWindowNativeState(_ windowId: OpaqueWindowId, _ cm: CancellationMode) async throws -> ResOrTimeout<MacosWindowNativeState> {
         try await withWindow(windowId, cm) { window, job in
             let (isFullscreen, isMinimized) = window.getMultiple(Ax.isFullscreenAttr, Ax.minimizedAttr, stopOnError: false)
-            if isFullscreen.valueOrNil() == true { return .nativeFullscreen }
-            if isMinimized.valueOrNil() == true { return .nativeMinimized }
-            return .normal
-        }
+            if isFullscreen.valueOrNil() == true { return .res(.nativeFullscreen) }
+            if isMinimized.valueOrNil() == true { return .res(.nativeMinimized) }
+            // No answer isn't "no": the window may still be minimized or fullscreen
+            if isFullscreen == .timeout || isMinimized == .timeout { return .timeout }
+            return .res(.normal)
+        } ?? .res(.normal)
     }
 
     @MainActor func getWindowLevel(_ windowId: OpaqueWindowId, _ cm: CancellationMode) async throws -> MacOsWindowLevel? {

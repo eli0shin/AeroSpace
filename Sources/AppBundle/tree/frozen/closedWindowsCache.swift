@@ -144,14 +144,13 @@ private func restoreTreeRecursive(frozenContainer: FrozenContainer, parent: NonL
 /// layout of the other windows stays valid. After the screen unlocks, apps report their windows again one after another,
 /// and a window that wasn't cached (a minimized one) runs the callbacks. Had they reset the cache, every cached window
 /// reported after it would be taken for a new window and put on the focused workspace
-@MainActor private var closedWindowsCacheKeepers = 0
+/// Task-local, so a hotkey or CLI command that runs while a callback waits on an app still resets the cache
+@TaskLocal private var isRunningOnWindowDetected = false
 
 @MainActor func keepingClosedWindowsCache(_ body: @MainActor () async -> Void) async {
-    closedWindowsCacheKeepers += 1
-    defer { closedWindowsCacheKeepers -= 1 }
-    await body()
+    await $isRunningOnWindowDetected.withValue(true) { await body() }
 }
 
 @MainActor func resetClosedWindowsCacheAfterCommand() {
-    if closedWindowsCacheKeepers == 0 { resetClosedWindowsCache() }
+    if !isRunningOnWindowDetected { resetClosedWindowsCache() }
 }

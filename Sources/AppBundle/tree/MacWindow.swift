@@ -26,20 +26,32 @@ final class MacWindow: Window {
         if let existing = allWindowsMap[windowId] { return existing }
         let rect = try await macApp.getAxRect(windowId, .cancellable)
         let restored = windowToRestore(pid: macApp.pid, windowId: macApp.nativeWindowId(of: windowId), appBundleId: macApp.rawAppBundleId)
-        let data = try await unbindAndGetBindingDataForNewWindow(
+        let placement = try await unbindAndGetBindingDataForNewWindow(
             windowId,
             macApp,
-            // Resolved after the AX requests: a workspace looked up before them could be garbage collected meanwhile
-            restored.map { Workspace.get(byName: $0.workspace) } ?? (
-                isStartup
-                    ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
-                    : globalFocus.workspace
-            ),
-            restoredIsFloating: restored?.isFloating,
+            // Resolved after the AX requests: a workspace looked up before them could be garbage collected meanwhile, and
+            // another window of the app could take the same place after a reboot
+            {
+                if let restored {
+                    return NewWindowPlace(workspace: Workspace.get(byName: restored.workspace), restoredIsFloating: restored.isFloating)
+                }
+                if let place = placeAfterReboot(windowId: windowId, appBundleId: macApp.rawAppBundleId, isStartup: isStartup) {
+                    return NewWindowPlace(
+                        workspace: Workspace.get(byName: place.workspace),
+                        restoredIsFloating: place.isFloating,
+                        isPlaceAfterReboot: true,
+                    )
+                }
+                return NewWindowPlace(
+                    workspace: isStartup
+                        ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
+                        : globalFocus.workspace,
+                )
+            },
             window: nil,
             .cancellable,
         )
-        guard let data = data.valueOrNilIfTimeout else {
+        guard let (data, place) = placement.valueOrNilIfTimeout else {
             recordDecision("window-not-registered", [
                 "window": decisionLogWindowValue(windowId, macApp),
                 "reason": "the app didn't answer in time while AeroSpace was classifying the window; retried on a later refresh",
@@ -52,10 +64,18 @@ final class MacWindow: Window {
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         allWindowsMap[windowId] = window
         if let restored { markWindowRestored(restored) }
+        let isRestoredAfterReboot = place?.isPlaceAfterReboot == true
+        // A popup has no place. It isn't on a workspace, so it wasn't saved either
+        if place != nil {
+            markWindowRegisteredAfterReboot(windowId, appBundleId: macApp.rawAppBundleId, tookPlace: isRestoredAfterReboot)
+        }
 
         try await debugWindowsIfRecording(window, .cancellable)
-        // A window restored after an AeroSpace restart isn't new: on-window-detected already ran for it
-        let isRestoredFromClosedWindowsCache = restored == nil
+        // A window restored with its saved layout isn't new: on-window-detected already ran for it, and the layout stands in for
+        // what the callback did. The windows of an app that had floating and tiled windows before a reboot have no saved
+        // layout, so the callback runs for them and the user's rules decide again
+        let isRestored = restored != nil || place?.restoredIsFloating != nil
+        let isRestoredFromClosedWindowsCache = !isRestored
             ? try await restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window)
             : false
         recordDecision("window-registered", [
@@ -64,14 +84,16 @@ final class MacWindow: Window {
             "reason": .string(
                 restored != nil
                     ? "restored after an AeroSpace restart: the workspace it was on before"
-                    : isRestoredFromClosedWindowsCache
-                        ? "the window was closed recently: AeroSpace restored the layout from before it closed"
-                        : isStartup
-                            ? "startup: the visible workspace of the monitor the window is on"
-                            : "new window: the focused workspace",
+                    : isRestoredAfterReboot
+                        ? "restored after a reboot: a workspace its app had a window on before"
+                        : isRestoredFromClosedWindowsCache
+                            ? "the window was closed recently: AeroSpace restored the layout from before it closed"
+                            : isStartup
+                                ? "startup: the visible workspace of the monitor the window is on"
+                                : "new window: the focused workspace",
             ),
         ])
-        if restored == nil && !isRestoredFromClosedWindowsCache {
+        if !isRestored && !isRestoredFromClosedWindowsCache {
             await runOnWindowDetected(ifConventional: window)
         }
         return window
@@ -259,29 +281,46 @@ extension Window {
     func relayoutWindow(on workspace: Workspace, _ cm: CancellationMode, forceTile: Bool = false) async throws -> ResOrTimeout<Void> {
         let data: ResOrTimeout<BindingData> = forceTile
             ? .res(unbindAndGetBindingDataForNewTilingWindow(workspace, window: self))
-            : try await unbindAndGetBindingDataForNewWindow(self.asMacWindow().windowId, self.asMacWindow().macApp, workspace, window: self, cm)
+            : try await unbindAndGetBindingDataForNewWindow(
+                self.asMacWindow().windowId,
+                self.asMacWindow().macApp,
+                { NewWindowPlace(workspace: workspace) },
+                window: self,
+                cm,
+            ).map(\.data)
         guard let data = data.valueOrNilIfTimeout else { return .timeout }
         bind(to: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         return .res(())
     }
 }
 
+private struct NewWindowPlace {
+    let workspace: Workspace
+    /// nil if the window has no saved layout
+    var restoredIsFloating: Bool? = nil
+    var isPlaceAfterReboot = false
+}
+
 // The function is private because it's unsafe. It leaves the window in unbound state
+/// The returned place is nil for a popup, which isn't on a workspace
 @MainActor
 private func unbindAndGetBindingDataForNewWindow(
     _ windowId: OpaqueWindowId,
     _ macApp: MacApp,
-    _ workspace: @autoclosure @MainActor () -> Workspace,
-    restoredIsFloating: Bool? = nil,
+    _ getPlace: @MainActor () -> NewWindowPlace,
     window: Window?,
     _ cm: CancellationMode,
-) async throws -> ResOrTimeout<BindingData> {
+) async throws -> ResOrTimeout<(data: BindingData, place: NewWindowPlace?)> {
     let windowLevel = try await macApp.getWindowLevel(windowId, cm)
     return try await macApp.getAxUiElementWindowType(windowId, windowLevel, cm).map { windowType in
-        switch newWindowPlacement(windowType, restoredIsFloating: restoredIsFloating) {
-            case .popup: BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .floating: BindingData(parent: workspace().floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST)
-            case .tiling: unbindAndGetBindingDataForNewTilingWindow(workspace(), window: window)
+        lazy var place = getPlace()
+        return switch newWindowPlacement(windowType, restoredIsFloating: place.restoredIsFloating) {
+            case .popup:
+                (BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST), nil)
+            case .floating:
+                (BindingData(parent: place.workspace.floatingWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST), place)
+            case .tiling:
+                (unbindAndGetBindingDataForNewTilingWindow(place.workspace, window: window), place)
         }
     }
 }
@@ -293,11 +332,11 @@ enum NewWindowPlacement: Equatable {
 /// A window restored after an AeroSpace restart goes back to the layout it had before the restart, because
 /// on-window-detected doesn't run for it again. Otherwise a dialog that an on-window-detected callback tiled
 /// would float after every restart.
-func newWindowPlacement(_ windowType: AxUiElementWindowType, restoredIsFloating: Bool?) -> NewWindowPlacement {
+func newWindowPlacement(_ windowType: AxUiElementWindowType, restoredIsFloating: @autoclosure () -> Bool?) -> NewWindowPlacement {
     switch windowType {
         case .popup: .popup
         case .dialog, .window:
-            if let restoredIsFloating {
+            if let restoredIsFloating = restoredIsFloating() {
                 restoredIsFloating ? .floating : .tiling
             } else {
                 windowType == .dialog ? .floating : .tiling

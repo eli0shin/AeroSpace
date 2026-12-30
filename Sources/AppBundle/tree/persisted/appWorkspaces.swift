@@ -7,8 +7,8 @@ import Common
 // has no other window, goes to the app's workspace. A window that AeroSpace already placed stays where it is.
 //
 // An app that relaunches itself, for example to update, starts its new copy while the old one is still closing. The old
-// copy's windows can outlive the new copy's first window by seconds, and nothing tells that they're about to go. So only
-// the windows of the same process count as the app's other windows.
+// copy's windows can still be there seconds after the new copy's first window. By then macOS has told that the old copy
+// quit, so the windows of a copy that quit don't count (see pidsOfQuitApps). Those of a copy that keeps running do.
 //
 // "The app has no other window" can't be read off the windows AeroSpace manages. When the screen locks, AeroSpace drops
 // every window although all of them are still open (see closedWindowsCache), and after AeroSpace restarts it registers
@@ -26,6 +26,15 @@ struct WindowOutOfSight {
 }
 
 @MainActor var windowsOutOfSight: [PersistedWindowKey: WindowOutOfSight] = [:]
+
+/// Processes that macOS said have quit. AeroSpace can still have their windows, because the refresh session that drops
+/// them runs later, and NSRunningApplication.isTerminated can still be false in it
+@MainActor private(set) var pidsOfQuitApps: Set<Int32> = []
+
+@MainActor func onAppQuit(pid: Int32) { pidsOfQuitApps.insert(pid) }
+
+/// macOS can give the pid of an app that quit to a new one
+@MainActor func onAppLaunched(pid: Int32) { pidsOfQuitApps.remove(pid) }
 
 /// Native window ids as the window server knows them
 struct WindowServerWindows {
@@ -108,22 +117,20 @@ struct KnownPlace: Equatable {
         return KnownPlace(workspace: window.saved.workspace, isFloating: window.saved.isFloating, reason: .stillOpen)
     }
     if placeAfterReboot?.workspace == workspaceOnList { return placeAfterReboot }
-    if hasOtherWindow(than: windowId, pid: pid, appBundleId: appBundleId, windowServer) { return placeAfterReboot }
+    if hasOtherWindow(than: windowId, appBundleId: appBundleId, windowServer) { return placeAfterReboot }
     return KnownPlace(workspace: workspaceOnList, isFloating: nil, reason: .firstWindowOfAppOnList)
 }
 
-/// Popups don't count, and neither do the windows of another running copy of the app
-@MainActor private func hasOtherWindow(
-    than windowId: OpaqueWindowId,
-    pid: Int32,
-    appBundleId: String,
-    _ windowServer: () -> WindowServerWindows?,
-) -> Bool {
+/// Popups don't count, and neither do the windows of a copy of the app that quit
+@MainActor private func hasOtherWindow(than windowId: OpaqueWindowId, appBundleId: String, _ windowServer: () -> WindowServerWindows?) -> Bool {
     let registered = Workspace.all.flatMap(\.allLeafWindowsRecursive) + macosMinimizedWindowsContainer.children.filterIsInstance(of: Window.self)
-    if registered.contains(where: { $0.app.pid == pid && $0.windowId != windowId }) { return true }
+    let isOther = registered.contains {
+        $0.app.rawAppBundleId == appBundleId && $0.windowId != windowId && !pidsOfQuitApps.contains($0.app.pid)
+    }
+    if isOther { return true }
 
     let unseen = (windowsOutOfSight.values + windowsToRestore.values.map { WindowOutOfSight(saved: $0, monitor: nil) })
-        .filter { $0.saved.pid == pid && $0.saved.appBundleId == appBundleId }
+        .filter { $0.saved.appBundleId == appBundleId && !pidsOfQuitApps.contains($0.saved.pid) }
     if unseen.isEmpty { return false }
     guard let windowServer = windowServer() else { return true }
     return unseen.contains { windowServer.isOpen($0) }

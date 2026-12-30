@@ -11,9 +11,9 @@ final class TestApp: AbstractApp {
     static let shared = TestApp(pid: 0, rawAppBundleId: "bobko.AeroSpace.test-app")
     @MainActor
     static let another = TestApp(pid: 1, rawAppBundleId: "bobko.AeroSpace.another-test-app")
-    /// A new copy of `shared` that starts while the old one is still closing
+    /// Another process of the same app as `shared`
     @MainActor
-    static let sharedRelaunched = TestApp(pid: 2, rawAppBundleId: "bobko.AeroSpace.test-app")
+    static let sharedSecondCopy = TestApp(pid: 2, rawAppBundleId: "bobko.AeroSpace.test-app")
 
     private init(pid: Int32, rawAppBundleId: String) {
         self.pid = pid

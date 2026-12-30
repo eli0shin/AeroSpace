@@ -1,5 +1,11 @@
 # aerospace
 
+## 1.2.1
+
+### Patch Changes
+
+- [#33](https://github.com/eli0shin/AeroSpace/pull/33) [`ba7b8b2`](https://github.com/eli0shin/AeroSpace/commit/ba7b8b258cf6ccdca84434e1b2f26dd28559ae2b) Thanks [@eli0shin](https://github.com/eli0shin)! - An app in `app-workspaces.json` that relaunches itself, as Horde does to update, opens on its workspace again instead of the one you're on.
+
 ## 1.2.0
 
 ### Minor Changes

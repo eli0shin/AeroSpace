@@ -81,54 +81,66 @@ struct AppWorkspacesTest {
         assertNil(place(2))
     }
 
-    // MARK: The app relaunches itself
+    // MARK: Two copies of the app
 
-    /// Horde's update on 2026-12-30: the new copy's window was registered 54 ms before the old copy's was dropped
+    /// Horde's update on 2026-12-30: macOS said that the old copy quit, 0.2 s later the new copy's window was registered,
+    /// and 54 ms after that the old copy's window was dropped
     @Test func testFirstWindowOfARelaunchedAppGoesToTheAppsWorkspaceWhileTheOldCopyIsClosing() {
         let old = TestWindow.new(id: 71, parent: Workspace.get(byName: "4").rootTilingContainer)
-        let place145 = place(145, of: .sharedRelaunched, onScreen: [71, 100, 145])
+        onAppLaunched(pid: TestApp.sharedSecondCopy.pid)
+        onAppQuit(pid: old.app.pid)
+        let place145 = place(145, of: .sharedSecondCopy, onScreen: [71, 100, 145])
         assertEquals(place145, KnownPlace(workspace: "4", isFloating: nil, reason: .firstWindowOfAppOnList))
-        let new = TestWindow.new(id: 145, parent: Workspace.get(byName: "4").rootTilingContainer, app: .sharedRelaunched)
+        let new = TestWindow.new(id: 145, parent: Workspace.get(byName: "4").rootTilingContainer, app: .sharedSecondCopy)
         markWindowInSight(145, pid: new.app.pid, nativeWindowId: 145, place145)
+        assertNil(place(146, of: .sharedSecondCopy, onScreen: [71, 100, 145, 146]))
 
-        drop(old) // macOS doesn't report the old copy as quit yet
+        drop(old) // NSRunningApplication.isTerminated is still false
         capture(onScreen: [100, 145])
         assertEquals(new.nodeWorkspace?.name, "4")
-        assertNil(place(146, of: .sharedRelaunched, onScreen: [100, 145, 146]))
-    }
-
-    @Test func testFurtherWindowOfARelaunchedAppIsNewWhileTheOldCopyIsClosing() {
-        TestWindow.new(id: 71, parent: Workspace.get(byName: "4").rootTilingContainer)
-        TestWindow.new(id: 145, parent: Workspace.get(byName: "4").rootTilingContainer, app: .sharedRelaunched)
-        assertNil(place(146, of: .sharedRelaunched, onScreen: [71, 100, 145, 146]))
+        assertNil(place(146, of: .sharedSecondCopy, onScreen: [100, 145, 146]))
     }
 
     /// AeroSpace has dropped the old copy's window, but the window server still shows it
     @Test func testFirstWindowOfARelaunchedAppGoesToTheAppsWorkspaceWhenTheOldCopysWindowIsOutOfSight() {
         drop(TestWindow.new(id: 71, parent: Workspace.get(byName: "4").rootTilingContainer))
         capture(onScreen: [71, 100])
-        assertEquals(place(145, of: .sharedRelaunched, onScreen: [71, 100, 145])?.reason, .firstWindowOfAppOnList)
+        onAppQuit(pid: TestApp.shared.pid)
+        assertEquals(place(145, of: .sharedSecondCopy, onScreen: [71, 100, 145])?.reason, .firstWindowOfAppOnList)
     }
 
-    @Test func testFirstWindowOfARelaunchedAppGoesToTheAppsWorkspaceAfterAnAeroSpaceRestart() {
-        TestWindow.new(id: 71, parent: Workspace.get(byName: "4").rootTilingContainer)
-        restart(capture(onScreen: [71, 100]))
-        assertEquals(place(145, of: .sharedRelaunched, isStartup: true, onScreen: [71, 100, 145])?.reason, .firstWindowOfAppOnList)
+    /// Chrome on 2026-12-20: a second copy opened a window and quit while the first one kept running
+    @Test func testSecondCopyOfARunningAppHasNewWindows() {
+        let first = TestWindow.new(id: 133, parent: Workspace.get(byName: "4").rootTilingContainer)
+        assertNil(place(8380, of: .sharedSecondCopy, onScreen: [100, 133, 8380]))
+        // Also when the screen was locked and the first copy's window isn't back yet
+        drop(first)
+        capture(onScreen: [100, 133])
+        assertNil(place(8380, of: .sharedSecondCopy, onScreen: [100, 133, 8380]))
+    }
+
+    @Test func testAppThatGotThePidOfOneThatQuitIsRunning() {
+        onAppQuit(pid: TestApp.shared.pid)
+        onAppLaunched(pid: TestApp.shared.pid)
+        TestWindow.new(id: 1, parent: Workspace.get(byName: "4").rootTilingContainer)
+        assertNil(place(2))
     }
 
     @Test func testMovedWindowOfARelaunchedAppStaysAfterAnUnlockAndAnAeroSpaceRestart() {
-        drop(TestWindow.new(id: 145, parent: Workspace.get(byName: "5").rootTilingContainer, app: .sharedRelaunched))
+        onAppQuit(pid: TestApp.shared.pid)
+        drop(TestWindow.new(id: 145, parent: Workspace.get(byName: "5").rootTilingContainer, app: .sharedSecondCopy))
         resetClosedWindowsCache()
         let world = capture(onScreen: [100, 145])
-        assertEquals(place(145, of: .sharedRelaunched, onScreen: [100, 145])?.workspace, "5")
+        assertEquals(place(145, of: .sharedSecondCopy, onScreen: [100, 145])?.workspace, "5")
         restart(world)
-        assertEquals(place(145, of: .sharedRelaunched, isStartup: true, onScreen: [100, 145])?.workspace, "5")
+        assertEquals(place(145, of: .sharedSecondCopy, isStartup: true, onScreen: [100, 145])?.workspace, "5")
     }
 
     @Test func testRelaunchedAppThatIsNotOnTheListHasNewWindows() {
         config.appWorkspaces = [otherApp: "4"]
         TestWindow.new(id: 71, parent: Workspace.get(byName: "4").rootTilingContainer)
-        assertNil(place(145, of: .sharedRelaunched, onScreen: [71, 100, 145]))
+        onAppQuit(pid: TestApp.shared.pid)
+        assertNil(place(145, of: .sharedSecondCopy, onScreen: [71, 100, 145]))
     }
 
     // MARK: Lock screen

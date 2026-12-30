@@ -24,6 +24,15 @@ enum GlobalObserver {
         (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.idForDebug
     }
 
+    /// Runs right when the notification arrives. The refresh session that onNotif schedules can start much later
+    private static func observeApp(_ name: Notification.Name, _ body: @escaping @MainActor @Sendable (_ pid: Int32) -> Void) {
+        NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            MainActor.assumeIsolated { body(pid) }
+        }
+    }
+
     private static func onHideApp(_ notification: Notification) {
         let notifName = notification.name.rawValue
         let trigger = notificationApp(notification)
@@ -51,6 +60,8 @@ enum GlobalObserver {
 
     @MainActor
     static func initObserver() {
+        observeApp(NSWorkspace.didLaunchApplicationNotification, onAppLaunched)
+        observeApp(NSWorkspace.didTerminateApplicationNotification, onAppQuit)
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main, using: onNotif)
         nc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main, using: onNotif)

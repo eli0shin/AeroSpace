@@ -25,23 +25,15 @@ final class MacWindow: Window {
     static func getOrRegister(windowId: OpaqueWindowId, macApp: MacApp) async throws -> MacWindow? {
         if let existing = allWindowsMap[windowId] { return existing }
         let rect = try await macApp.getAxRect(windowId, .cancellable)
-        let restored = windowToRestore(pid: macApp.pid, windowId: macApp.nativeWindowId(of: windowId), appBundleId: macApp.rawAppBundleId)
+        let nativeWindowId = macApp.nativeWindowId(of: windowId)
+        let restored = windowToRestore(pid: macApp.pid, windowId: nativeWindowId, appBundleId: macApp.rawAppBundleId)
         let placement = try await unbindAndGetBindingDataForNewWindow(
             windowId,
             macApp,
             // Resolved after the AX requests: a workspace looked up before them could be garbage collected meanwhile, and
-            // another window of the app could take the same place after a reboot
+            // another window of the app could take the same place
             {
-                if let restored {
-                    return NewWindowPlace(workspace: Workspace.get(byName: restored.workspace), restoredIsFloating: restored.isFloating)
-                }
-                if let place = placeAfterReboot(windowId: windowId, appBundleId: macApp.rawAppBundleId, isStartup: isStartup) {
-                    return NewWindowPlace(
-                        workspace: Workspace.get(byName: place.workspace),
-                        restoredIsFloating: place.isFloating,
-                        isPlaceAfterReboot: true,
-                    )
-                }
+                if let place = knownPlace(windowId: windowId, macApp) { return NewWindowPlace(place) }
                 return NewWindowPlace(
                     workspace: isStartup
                         ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
@@ -64,18 +56,17 @@ final class MacWindow: Window {
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         allWindowsMap[windowId] = window
         if let restored { markWindowRestored(restored) }
-        let isRestoredAfterReboot = place?.isPlaceAfterReboot == true
         // A popup has no place. It isn't on a workspace, so it wasn't saved either
-        if place != nil {
-            markWindowRegisteredAfterReboot(windowId, appBundleId: macApp.rawAppBundleId, tookPlace: isRestoredAfterReboot)
+        if let place {
+            markWindowRegistered(windowId, macApp, place.known)
         }
 
         try await debugWindowsIfRecording(window, .cancellable)
         // A window restored with its saved layout isn't new: on-window-detected already ran for it, and the layout stands in for
         // what the callback did. The windows of an app that had floating and tiled windows before a reboot have no saved
         // layout, so the callback runs for them and the user's rules decide again
-        let isRestored = restored != nil || place?.restoredIsFloating != nil
-        let isRestoredFromClosedWindowsCache = !isRestored
+        let isRestored = restored != nil || place?.known?.isFloating != nil
+        let isRestoredFromClosedWindowsCache = !isRestored && place?.known?.reason != .firstWindowOfAppOnList
             ? try await restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window)
             : false
         recordDecision("window-registered", [
@@ -83,14 +74,13 @@ final class MacWindow: Window {
             "workspace": .string(window.decisionLogPlacement),
             "reason": .string(
                 restored != nil
-                    ? "restored after an AeroSpace restart: the workspace it was on before"
-                    : isRestoredAfterReboot
-                        ? "restored after a reboot: a workspace its app had a window on before"
-                        : isRestoredFromClosedWindowsCache
-                            ? "the window was closed recently: AeroSpace restored the layout from before it closed"
-                            : isStartup
+                    ? KnownPlace.Reason.aeroSpaceRestarted.decisionLogDescription
+                    : isRestoredFromClosedWindowsCache
+                        ? "the window was closed recently: AeroSpace restored the layout from before it closed"
+                        : place?.known?.reason.decisionLogDescription
+                            ?? (isStartup
                                 ? "startup: the visible workspace of the monitor the window is on"
-                                : "new window: the focused workspace",
+                                : "new window: the focused workspace"),
             ),
         ])
         if !isRestored && !isRestoredFromClosedWindowsCache {
@@ -149,7 +139,9 @@ final class MacWindow: Window {
         ], at: fileId)
         if !skipClosedWindowsCache {
             cacheClosedWindowIfNeeded()
-            if !macApp.nsApp.isTerminated { rememberDroppedWindowOfRunningApp(self) }
+        }
+        if !macApp.nsApp.isTerminated {
+            rememberDroppedWindowOfRunningApp(self, isInClosedWindowsCache: !skipClosedWindowsCache)
         }
         let parent = unbindFromParent().parent
         let deadWindowWorkspace = parent.nodeWorkspace
@@ -296,9 +288,51 @@ extension Window {
 
 private struct NewWindowPlace {
     let workspace: Workspace
-    /// nil if the window has no saved layout
-    var restoredIsFloating: Bool? = nil
-    var isPlaceAfterReboot = false
+    /// nil if the window is just a new one
+    let known: KnownPlace?
+
+    init(workspace: Workspace) {
+        self.workspace = workspace
+        self.known = nil
+    }
+
+    @MainActor init(_ known: KnownPlace) {
+        self.workspace = Workspace.get(byName: known.workspace)
+        self.known = known
+    }
+}
+
+@MainActor private func knownPlace(windowId: OpaqueWindowId, _ macApp: MacApp) -> KnownPlace? {
+    knownPlace(
+        windowId: windowId,
+        pid: macApp.pid,
+        nativeWindowId: macApp.nativeWindowId(of: windowId),
+        appBundleId: macApp.rawAppBundleId,
+        isStartup: isStartup,
+    )
+}
+
+@MainActor private func markWindowRegistered(_ windowId: OpaqueWindowId, _ macApp: MacApp, _ place: KnownPlace?) {
+    markWindowRegisteredAfterReboot(windowId, appBundleId: macApp.rawAppBundleId, tookPlace: place?.takesPlaceAfterReboot == true)
+    markWindowInSight(windowId, pid: macApp.pid, nativeWindowId: macApp.nativeWindowId(of: windowId), place)
+}
+
+extension MacWindow {
+    /// A window can look like a popup when it opens, and only later turn out to be a window.
+    /// nil if its app isn't in app-workspaces.json: the window then goes to the focused workspace
+    @MainActor func placeOfFormerPopup() -> KnownPlace? {
+        guard let appBundleId = macApp.rawAppBundleId, config.appWorkspaces[appBundleId] != nil else { return nil }
+        return knownPlace(windowId: windowId, macApp)
+    }
+
+    @MainActor func markFormerPopupPlaced(_ place: KnownPlace) {
+        markWindowRegistered(windowId, macApp, place)
+        recordDecision("window-registered", [
+            "window": decisionLogValue,
+            "workspace": .string(decisionLogPlacement),
+            "reason": .string("it was taken for a popup until now. \(place.reason.decisionLogDescription)"),
+        ])
+    }
 }
 
 // The function is private because it's unsafe. It leaves the window in unbound state
@@ -314,7 +348,7 @@ private func unbindAndGetBindingDataForNewWindow(
     let windowLevel = try await macApp.getWindowLevel(windowId, cm)
     return try await macApp.getAxUiElementWindowType(windowId, windowLevel, cm).map { windowType in
         lazy var place = getPlace()
-        return switch newWindowPlacement(windowType, restoredIsFloating: place.restoredIsFloating) {
+        return switch newWindowPlacement(windowType, restoredIsFloating: place.known?.isFloating) {
             case .popup:
                 (BindingData(parent: macosPopupWindowsContainer, adaptiveWeight: WEIGHT_AUTO, index: INDEX_BIND_LAST), nil)
             case .floating:

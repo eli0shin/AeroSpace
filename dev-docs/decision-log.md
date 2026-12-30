@@ -60,8 +60,10 @@ Windows are written as `{"id": <window id>, "app": "<bundle id, or app name>"}`.
 | `native-focus`              | What macOS reported as the focused window (`frontmostApp`, `macosFocusedWindow`) and what AeroSpace did with it (`decision`), next to AeroSpace's own focus at that moment (`aerospaceFocus`). Consecutive identical reports are recorded once; once macOS and AeroSpace agree again, the next disagreement is recorded even if it repeats an earlier one |
 | `native-focus-request`      | AeroSpace asked macOS to focus a window, and how (`method`)                                                                                                                                                                                                                                      |
 | `native-focus-request-canceled` | A newer command replaced a focus request before it activated the window's app (its accessibility calls were slow), so the app wasn't activated: `window`                                                                                                                                  |
-| `window-registered`         | AeroSpace started managing a window: the `workspace` it was put on and the `reason` for that workspace                                                                                                                                                                                           |
+| `window-registered`         | AeroSpace started managing a window: the `workspace` it was put on and the `reason` for that workspace. A reason with `app-workspaces.json` in it means that the list put it there. Recorded again for a window of an app on the list that was taken for a popup at first                                                                                                                                                                                           |
 | `restore`                   | At startup: whether AeroSpace restored the workspaces saved before it stopped (`focusedWorkspace`, each monitor's visible workspace, how many `windows`), or why not. After a reboot, `decision` says whether that is the layout from before the Mac started shutting down (see `mac-shutdown`), `windowsBeforeReboot` counts the saved windows, and `appsToRestore` lists for each app the workspaces its windows go back to, one for each window it had. Recorded again if it has to focus the restored workspace a second time after the startup refresh |
+| `login`                     | At startup: whether AeroSpace took this start for the first one since the user logged in, and why (`decision`). `loginSession` is macOS's id of the login, unique until the Mac restarts, and `savedLoginSession` the one AeroSpace last ran in, null if a version up to 1.1.6 saved it |
+| `open-at-login`             | At the first start in a login, for each app in `app-workspaces.json`: the `app`, its `workspace` and the `decision` (opening it, open already, or not installed). Recorded again for an app that macOS then couldn't open |
 | `mac-shutdown`              | macOS told AeroSpace about a logout, restart or shutdown: the `notice` (`com.apple.restartInitiated` and the like when the user chose it, `com.apple.logoutContinued` when it is confirmed, `com.apple.logoutCancelled`), the `decision`, and the `focusedWorkspace` and number of `windows` in the layout saved to restore after the reboot. The first `window-dropped` of an app that macOS quit should come after `logoutContinued` |
 | `window-not-registered`     | A window was seen but the app didn't answer in time; it is retried later                                                                                                                                                                                                                         |
 | `window-dropped`            | AeroSpace stopped managing a window: the `workspace` it was on, whether the app had quit, `at`                                                                                                                                                                                                   |
@@ -131,6 +133,13 @@ All of AeroSpace's work happens in refresh sessions.
    they are.
 3. With no `layout` entry at that time, AeroSpace didn't resize anything: the app or macOS did. The app's
    `ax(AXResized)` shows up as a session's `cause` or in its `triggers`.
+
+## Explaining an app that opened, or didn't, at login
+
+1. The `login` entry after the `start` entry says whether AeroSpace took that start for a login. If it didn't, it opened
+   nothing.
+2. The `open-at-login` entries after it say what it did about each app on the list. With none, the list was empty.
+3. The `window-registered` entry of the app's first window says which workspace it went to and why.
 
 ## Explaining a jump
 

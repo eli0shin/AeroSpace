@@ -7,6 +7,8 @@ import OrderedCollections
 struct ReadConfigResult {
     let configUrl: URL
     let parseConfigResult: ParseConfigResult
+    /// The config, app-workspaces.json, or both
+    let urlsWithErrors: [URL]
 
     @MainActor static func fatal(configUrl: URL, message: String) -> Self {
         ReadConfigResult(
@@ -16,6 +18,7 @@ struct ReadConfigResult {
                 errors: [.init(.emptyRoot, message, preventConfigReload: true)],
                 warnings: [],
             ),
+            urlsWithErrors: [configUrl],
         )
     }
 }
@@ -44,7 +47,18 @@ func readConfig(forceConfigUrl: URL?) -> ReadConfigResult {
         let msg = "Can't read contents of \(configUrl.path.singleQuoted) as a utf8 string: \(error.localizedDescription)"
         return .fatal(configUrl: configUrl, message: msg)
     }
-    return ReadConfigResult(configUrl: configUrl, parseConfigResult: parseConfig(configStr))
+    let parsed = parseConfig(configStr)
+    let appWorkspacesUrl = appWorkspacesUrl(nextTo: configUrl)
+    let appWorkspaces = readAppWorkspaces(appWorkspacesUrl, current: config.appWorkspaces)
+    return ReadConfigResult(
+        configUrl: configUrl,
+        parseConfigResult: ParseConfigResult(
+            config: parsed.config.with(\.appWorkspaces, appWorkspaces.appWorkspaces),
+            errors: parsed.errors + appWorkspaces.errors,
+            warnings: parsed.warnings,
+        ),
+        urlsWithErrors: (parsed.errors.isEmpty ? [] : [configUrl]) + (appWorkspaces.errors.isEmpty ? [] : [appWorkspacesUrl]),
+    )
 }
 
 struct ConfigParseDiagnostic: Error, Equatable {

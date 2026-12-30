@@ -39,7 +39,7 @@ import Foundation
                 .min()?
                 .focusWorkspace()
         }
-        restorePersistedWorldAtStartup()
+        let isLogin = restorePersistedWorldAtStartup()
         await runHeavyCompleteRefreshSession(
             .startup,
             // It's important for the first initialization to be non cancellable
@@ -47,6 +47,8 @@ import Foundation
             assumeCancellable: false,
             layoutWorkspaces: false,
         )
+        // The refresh session saved the state, and with it that AeroSpace ran in this login
+        if isLogin && !serverArgs.isReadOnly { openAppsAtLogin() }
         try await runLightSession(.startup, .forceRun) {
             focusRestoredWorkspaceAfterStartup()
             smartLayoutAtStartup()

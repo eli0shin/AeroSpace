@@ -14,7 +14,10 @@ import Common
         let popup = (node as! MacWindow)
         let windowLevel = try await popup.getWindowLevel(.cancellable)
         if try await popup.isWindowHeuristic(windowLevel, .cancellable) == .res(true) {
-            if case .res = try await popup.relayoutWindow(on: globalFocus.workspace, .cancellable) {
+            let place = popup.placeOfFormerPopup()
+            let workspace = place.map { Workspace.get(byName: $0.workspace) } ?? globalFocus.workspace
+            if case .res = try await popup.relayoutWindow(on: workspace, .cancellable) {
+                if let place { popup.markFormerPopupPlaced(place) }
                 await runOnWindowDetected(ifConventional: popup)
             }
         }
@@ -25,6 +28,7 @@ import Common
     let cm = CancellationMode.cancellable
     let states = try await windows.mapConcurrentlyOnMain(cm) { try await $0.getMacosWindowNativeState(cm) }
     for (window, state) in zip(windows, states) {
+        if let state = state.valueOrNilIfTimeout { window.lastKnownNativeState = state }
         // The app didn't answer in time: a minimized or fullscreen window stays so until the app answers. Taking it for a
         // normal window would tile a minimized window beside the visible ones. A window in the layout stays there, unless
         // its app is hidden, which macOS tells without the app

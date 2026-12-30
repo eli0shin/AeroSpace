@@ -62,6 +62,9 @@ struct Config: Withable {
     var modes: [String: Mode] = [:]
     var onWindowDetected: [WindowDetectedCallback] = []
     var onModeChanged: Shell<any Command> = .empty
+
+    /// App bundle id to workspace name. From app-workspaces.json, not from the TOML (see appWorkspacesFile.swift)
+    var appWorkspaces: [String: String] = [:]
 }
 
 struct FocusFollowsMouse: Withable {

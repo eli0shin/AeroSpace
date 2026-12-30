@@ -275,6 +275,7 @@ It does so once per login, when it first starts (see `start-at-login`).
 If you quit an app, it stays closed until you open it or log in again, even if AeroSpace restarts.
 
 *The first window of an app on the list*, one that opens while the app has no other window, goes to the app's workspace.
+So does the first window of an app that relaunches itself, for example to update, even if its old window is still closing.
 Further windows open on the focused workspace, as the windows of any other app do.
 <<on-window-detected-callback,`on-window-detected`>> runs for all of them.
 

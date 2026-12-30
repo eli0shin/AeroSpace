@@ -26,7 +26,9 @@ struct ConfigFileWatcher: ~Copyable {
 
 /// Watches the config and app-workspaces.json next to it
 struct ConfigFilesWatcher: ~Copyable {
+    // periphery:ignore - Never read, but keeps the watcher alive. Its deinit stops the watching
     private let configWatcher: ConfigFileWatcher?
+    // periphery:ignore - Never read, but keeps the watcher alive. Its deinit stops the watching
     private let appWorkspacesWatcher: ConfigFileWatcher?
 
     init(configUrl: URL, onChange: @escaping @MainActor () -> Void) {

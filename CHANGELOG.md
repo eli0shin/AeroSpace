@@ -1,5 +1,11 @@
 # aerospace
 
+## 1.1.6
+
+### Patch Changes
+
+- [#28](https://github.com/eli0shin/AeroSpace/pull/28) [`84622bd`](https://github.com/eli0shin/AeroSpace/commit/84622bd883efdd51ab0cec44d3b13992a0c7db7c) Thanks [@eli0shin](https://github.com/eli0shin)! - Windows go back to their workspaces after the Mac restarts, and so do the focused and visible workspaces, as they were before macOS started quitting the apps. An app that had windows on several workspaces gets as many windows back on each as it had there, though not necessarily the same ones. This covers windows that macOS reopens within five minutes of AeroSpace starting.
+
 ## 1.1.5
 
 ### Patch Changes

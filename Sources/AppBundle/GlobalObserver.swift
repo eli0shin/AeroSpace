@@ -61,6 +61,13 @@ enum GlobalObserver {
         // Resolution/arrangement change of a display (including virtual displays) doesn't trigger any of the notifications above
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main, using: onNotif)
 
+        for notice in MacShutdownNotice.allCases {
+            DistributedNotificationCenter.default().addObserver(forName: .init(notice.rawValue), object: nil, queue: .main) { _ in
+                // Not in a Task: macOS starts quitting the apps right after it
+                MainActor.assumeIsolated { onMacShutdownNotice(notice) }
+            }
+        }
+
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { _ in
             guard let token: RunSessionGuard = .isServerEnabled else { return }
             // todo reduce number of refreshSession in the callback

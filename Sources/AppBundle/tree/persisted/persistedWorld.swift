@@ -16,9 +16,11 @@ import Common
 /// AeroSpace stopping before the unlock doesn't lose its workspace.
 ///
 /// A reboot gives every app a new pid and every window a new id, so after a reboot a window can only be told by its app.
-/// AeroSpace puts the windows of an app back on its workspace when all of the app's saved windows were on that one
-/// workspace, as many windows as were saved, for the few minutes after startup in which macOS reopens them
-/// (see AppsToRestoreAfterReboot). The windows of an app that had windows on several workspaces are placed as new windows.
+/// Each window of an app goes to a workspace where that app had one, as many to each workspace as it had there, for the
+/// few minutes after startup in which macOS reopens them (see AppsToRestoreAfterReboot).
+///
+/// Before the Mac restarts, macOS quits the apps one by one while AeroSpace still runs and saves. So AeroSpace also saves
+/// the layout from before the first of them quit, and restores that one after the reboot (see MacShutdownNotice).
 struct PersistedWorld: Codable, Equatable, Sendable {
     var bootSessionId: String?
     var focusedWorkspace: String
@@ -26,6 +28,18 @@ struct PersistedWorld: Codable, Equatable, Sendable {
     var windows: [PersistedWindow]
     /// Apps whose windows from before the last reboot haven't all come back yet, while they still can
     var appsToRestoreAfterReboot: AppsToRestoreAfterReboot? = nil
+    /// Set while the Mac is shutting down
+    var beforeShutdown: PersistedLayout? = nil
+
+    var layout: PersistedLayout {
+        PersistedLayout(focusedWorkspace: focusedWorkspace, monitors: monitors, windows: windows)
+    }
+}
+
+struct PersistedLayout: Codable, Equatable, Sendable {
+    let focusedWorkspace: String
+    let monitors: [PersistedMonitor]
+    let windows: [PersistedWindow]
 }
 
 struct PersistedMonitor: Codable, Equatable, Sendable {
@@ -53,15 +67,14 @@ struct AppsToRestoreAfterReboot: Codable, Equatable, Sendable {
     /// How long after startup macOS can take to reopen the windows of the apps it relaunched at login
     static let period: TimeInterval = 5 * 60
 
-    /// Only apps whose saved windows were all on one workspace. Windows without a bundle id can't be told apart
+    /// Windows without a bundle id can't be told apart
     static func of(windowsBeforeReboot windows: [PersistedWindow], until: Date) -> AppsToRestoreAfterReboot {
         var apps: [String: AppWindowsToRestore] = [:]
         for (appBundleId, windows) in windows.grouped(by: { $0.appBundleId }) {
-            guard let appBundleId, let workspace = Set(windows.map(\.workspace)).singleOrNil() else { continue }
+            guard let appBundleId else { continue }
             apps[appBundleId] = AppWindowsToRestore(
-                workspace: workspace,
+                workspaces: windows.map(\.workspace),
                 isFloating: Set(windows.map(\.isFloating)).singleOrNil(),
-                count: windows.count,
             )
         }
         return AppsToRestoreAfterReboot(until: until, apps: apps)
@@ -69,11 +82,19 @@ struct AppsToRestoreAfterReboot: Codable, Equatable, Sendable {
 }
 
 struct AppWindowsToRestore: Codable, Equatable, Sendable {
-    let workspace: String
+    /// The workspace of each of the app's saved windows, so a workspace is listed once for every window it had
+    let workspaces: [String]
     /// nil when some were floating and some tiled: each is then placed by its window type and on-window-detected runs for it
     let isFloating: Bool?
-    /// How many of the app's windows can still come back
-    var count: Int
+    /// How many of the app's windows came back. The next one goes to `workspaces[restoredCount]`
+    var restoredCount: Int = 0
+
+    var isDone: Bool { restoredCount >= workspaces.count }
+}
+
+struct PlaceAfterReboot: Equatable {
+    let workspace: String
+    let isFloating: Bool?
 }
 
 struct PersistedWindowKey: Hashable, Sendable {
@@ -110,6 +131,11 @@ private let persistedWorldFile = PersistedWorldFile(
 @MainActor var droppedWindowsOfRunningApps: [OpaqueWindowId: PersistedWindow] = [:]
 /// Apps whose windows saved before the last reboot AeroSpace hasn't all registered yet
 @MainActor var appsToRestoreAfterReboot: AppsToRestoreAfterReboot? = nil
+/// Windows registered while appsToRestoreAfterReboot is set. One that comes back, for example after the screen is unlocked,
+/// isn't one that macOS reopened after the reboot
+@MainActor var windowsRegisteredAfterReboot: Set<OpaqueWindowId> = []
+/// The layout from before macOS started quitting the apps, while the Mac is shutting down
+@MainActor var layoutBeforeShutdown: PersistedLayout? = nil
 @MainActor private var lastSavedWorld: PersistedWorld? = nil
 /// The workspace that was focused before the restart, until the startup refresh session is over
 @MainActor private var restoredFocusedWorkspace: String? = nil
@@ -128,7 +154,7 @@ private let persistedWorldFile = PersistedWorldFile(
         .string("\(Int($0.topLeftX)),\(Int($0.topLeftY)): \($0.visibleWorkspace)")
     })
     if world.bootSessionId == saved.bootSessionId {
-        lastSavedWorld = world
+        lastSavedWorld = saved
         recordDecision("restore", [
             "file": .string(persistedWorldFile.url.path),
             "decision": "restoring the workspaces saved before the restart",
@@ -140,19 +166,17 @@ private let persistedWorldFile = PersistedWorldFile(
         let apps = world.appsToRestoreAfterReboot?.apps ?? [:]
         recordDecision("restore", [
             "file": .string(persistedWorldFile.url.path),
-            "decision": "restoring the workspaces saved before the reboot, and the windows of each app whose windows were all on one workspace",
+            "decision": .string(
+                saved.beforeShutdown != nil
+                    ? "restoring the workspaces from before the Mac started shutting down"
+                    : "restoring the workspaces saved last before the reboot: AeroSpace wasn't told that the Mac was shutting down",
+            ),
             "focusedWorkspace": .string(world.focusedWorkspace),
             "monitors": monitors,
-            "windowsBeforeReboot": .int(saved.windows.count),
+            "windowsBeforeReboot": .int((saved.beforeShutdown ?? saved.layout).windows.count),
             "appsToRestore": .array(apps.sorted { $0.key < $1.key }.map { app, windows in
-                .string("\(app): \(windows.count) on \(windows.workspace)")
+                .string("\(app): windows on \(windows.workspaces.joined(separator: ", "))")
             }),
-            "appsNotRestored": .array(saved.windows.grouped(by: { $0.appBundleId ?? "(no bundle id)" })
-                .filter { apps[$0.key] == nil }
-                .sorted { $0.key < $1.key }
-                .map { app, windows in
-                    .string("\(app): windows on \(Set(windows.map(\.workspace)).sorted().joined(separator: ", "))")
-                }),
         ])
     }
     restorePersistedWorld(world)
@@ -161,6 +185,7 @@ private let persistedWorldFile = PersistedWorldFile(
 @MainActor func restorePersistedWorld(_ world: PersistedWorld) {
     windowsToRestore = Dictionary(world.windows.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
     appsToRestoreAfterReboot = world.appsToRestoreAfterReboot
+    windowsRegisteredAfterReboot = []
     let monitors = globalUnsortedMonitorInfos.grouped { $0.rect.topLeftCorner }
     for monitor in world.monitors {
         _ = monitors[Point(x: monitor.topLeftX, y: monitor.topLeftY)]?
@@ -176,14 +201,19 @@ extension PersistedWorld {
     /// Of a world saved before a reboot: the visible and focused workspaces, and windows by app.
     /// Its windows' pids and window ids belong to the old boot and must not match the new boot's windows
     func toRestore(bootSessionId: String?, now: Date) -> PersistedWorld {
-        if bootSessionId == self.bootSessionId { return self }
+        if bootSessionId == self.bootSessionId {
+            var world = self
+            world.beforeShutdown = nil
+            return world
+        }
+        let layout = beforeShutdown ?? layout
         return PersistedWorld(
             bootSessionId: bootSessionId,
-            focusedWorkspace: focusedWorkspace,
-            monitors: monitors,
+            focusedWorkspace: layout.focusedWorkspace,
+            monitors: layout.monitors,
             windows: [],
             appsToRestoreAfterReboot: .of(
-                windowsBeforeReboot: windows,
+                windowsBeforeReboot: layout.windows,
                 until: now.addingTimeInterval(AppsToRestoreAfterReboot.period),
             ),
         )
@@ -215,19 +245,25 @@ extension PersistedWorld {
     windowsToRestore.removeValue(forKey: window.key)
 }
 
-/// Where a window of an app that had windows open before the reboot goes, while more of them can come back
-@MainActor func windowToRestoreAfterReboot(appBundleId: String?, now: Date = Date()) -> AppWindowsToRestore? {
+/// Where a window of an app that had windows open before the reboot goes, while they can come back.
+/// A window beyond those the app had is new, unless it was there before AeroSpace started: then macOS reopened it too
+@MainActor func placeAfterReboot(
+    windowId: OpaqueWindowId,
+    appBundleId: String?,
+    isStartup: Bool,
+    now: Date = Date(),
+) -> PlaceAfterReboot? {
     guard let appBundleId, let apps = appsToRestoreAfterReboot, now < apps.until else { return nil }
-    return apps.apps[appBundleId]
+    if windowsRegisteredAfterReboot.contains(windowId) { return nil }
+    guard let app = apps.apps[appBundleId] else { return nil }
+    let workspace = app.workspaces.getOrNil(atIndex: app.restoredCount) ?? (isStartup ? app.workspaces.first : nil)
+    return workspace.map { PlaceAfterReboot(workspace: $0, isFloating: app.isFloating) }
 }
 
-@MainActor func markWindowRestoredAfterReboot(appBundleId: String) {
-    guard let count = appsToRestoreAfterReboot?.apps[appBundleId]?.count else { return }
-    if count > 1 {
-        appsToRestoreAfterReboot?.apps[appBundleId]?.count = count - 1
-    } else {
-        appsToRestoreAfterReboot?.apps.removeValue(forKey: appBundleId)
-    }
+@MainActor func markWindowRegisteredAfterReboot(_ windowId: OpaqueWindowId, appBundleId: String?, tookPlace: Bool) {
+    if appsToRestoreAfterReboot == nil { return }
+    windowsRegisteredAfterReboot.insert(windowId)
+    if tookPlace, let appBundleId { appsToRestoreAfterReboot?.apps[appBundleId]?.restoredCount += 1 }
 }
 
 /// Called for a window that is about to be dropped while its app runs, before it leaves its workspace
@@ -238,11 +274,55 @@ extension PersistedWorld {
 
 @MainActor func savePersistedWorldIfChanged() {
     if isUnitTest || serverArgs.isReadOnly { return }
-    let world = capturePersistedWorld(isProcessAlive: { NSRunningApplication(processIdentifier: $0) != nil })
+    let world = captureWorldToSave()
     if world == lastSavedWorld { return }
     if (try? persistedWorldFile.save(world)) != nil {
         lastSavedWorld = world
     }
+}
+
+@MainActor private func captureWorldToSave() -> PersistedWorld {
+    capturePersistedWorld(isProcessAlive: { NSRunningApplication(processIdentifier: $0) != nil })
+}
+
+/// What macOS tells every app about a logout, a restart or a shutdown (loginwindow's distributed notifications).
+///
+/// NSWorkspace.willPowerOffNotification comes too late to know what was open: AppKit posts it when macOS asks AeroSpace
+/// itself to quit, and other apps may have quit by then.
+enum MacShutdownNotice: String, CaseIterable {
+    /// The user chose Log Out, Restart or Shut Down, and macOS may be asking them to confirm it
+    case logoutInitiated = "com.apple.logoutInitiated"
+    case restartInitiated = "com.apple.restartInitiated"
+    case shutdownInitiated = "com.apple.shutdownInitiated"
+    /// It is confirmed. macOS sends this for a restart and a shutdown too, and then starts quitting the apps
+    case logoutContinued = "com.apple.logoutContinued"
+    /// The user or an app cancelled it. Apps may have quit already
+    case logoutCancelled = "com.apple.logoutCancelled"
+}
+
+@MainActor func onMacShutdownNotice(_ notice: MacShutdownNotice) {
+    let decision: String
+    switch notice {
+        case .logoutInitiated, .restartInitiated, .shutdownInitiated, .logoutContinued:
+            let layout = captureWorldToSave().layout
+            // A window that is gone means that macOS is quitting the apps already
+            if let before = layoutBeforeShutdown, !Set(before.windows.map(\.key)).isSubset(of: layout.windows.map(\.key)) {
+                decision = "keeping the layout saved at an earlier notice: some of its windows are gone"
+            } else {
+                layoutBeforeShutdown = layout
+                decision = "saving this layout to restore it after the reboot"
+            }
+        case .logoutCancelled:
+            layoutBeforeShutdown = nil
+            decision = "the Mac isn't shutting down: forgetting the layout saved for it"
+    }
+    recordDecision("mac-shutdown", [
+        "notice": .string(notice.rawValue),
+        "decision": .string(decision),
+        "focusedWorkspace": layoutBeforeShutdown.map { .string($0.focusedWorkspace) } ?? .null,
+        "windows": layoutBeforeShutdown.map { .int($0.windows.count) } ?? .null,
+    ])
+    savePersistedWorldIfChanged()
 }
 
 /// Windows that AeroSpace hasn't registered since it started are kept while their app runs,
@@ -255,8 +335,9 @@ extension PersistedWorld {
     now: Date = Date(),
 ) -> PersistedWorld {
     windowsToRestore = windowsToRestore.filter { isProcessAlive($0.key.pid) }
-    if let apps = appsToRestoreAfterReboot, now >= apps.until || apps.apps.isEmpty {
+    if let apps = appsToRestoreAfterReboot, now >= apps.until || apps.apps.values.allSatisfy(\.isDone) {
         appsToRestoreAfterReboot = nil
+        windowsRegisteredAfterReboot = []
     }
     droppedWindowsOfRunningApps = droppedWindowsOfRunningApps.filter { isInClosedWindowsCache($0.key) && isProcessAlive($0.value.pid) }
     var windows = windowsToRestore
@@ -284,6 +365,7 @@ extension PersistedWorld {
             .sortedBy([\.topLeftX, \.topLeftY]),
         windows: windows.values.sorted { ($0.pid, $0.windowId) < ($1.pid, $1.windowId) },
         appsToRestoreAfterReboot: appsToRestoreAfterReboot,
+        beforeShutdown: layoutBeforeShutdown,
     )
 }
 

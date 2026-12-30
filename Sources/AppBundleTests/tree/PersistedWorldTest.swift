@@ -220,10 +220,97 @@ struct PersistedWorldTest {
         assertEquals(globalFocus.workspace.name, "b")
         assertEquals(mainMonitorInfo.visibleWorkspace.name, "b")
         assertNil(windowToRestore(pid: 7, windowId: 1, appBundleId: "app"))
-        assertEquals(windowToRestoreAfterReboot(appBundleId: "app")?.workspace, "b")
+        assertEquals(placeAfterReboot(windowId: 1, appBundleId: "app", isStartup: false)?.workspace, "b")
     }
 
-    @Test func testRebootRestoresTheWindowsOfAppsWhoseWindowsWereAllOnOneWorkspace() {
+    /// The restart of the work Mac on Dec 29: macOS quit the apps one by one, which moved the focus, and AeroSpace saved each
+    /// step until macOS quit AeroSpace too
+    @Test func testRebootRestoresTheLayoutFromBeforeMacOsQuitTheApps() throws {
+        let file = PersistedWorldFile(url: try temporaryFileUrl())
+        let horde = TestWindow.new(id: 1, parent: Workspace.get(byName: "1").rootTilingContainer)
+        let slack = TestWindow.new(id: 2, parent: Workspace.get(byName: "4").rootTilingContainer)
+        let chrome = TestWindow.new(id: 3, parent: Workspace.get(byName: "2").rootTilingContainer)
+        #expect(Workspace.get(byName: "1").focusWorkspace())
+
+        onMacShutdownNotice(.restartInitiated)
+        onMacShutdownNotice(.logoutContinued)
+        horde.unbindFromParent()
+        #expect(Workspace.get(byName: "4").focusWorkspace())
+        try file.save(capture())
+        slack.unbindFromParent()
+        #expect(Workspace.get(byName: "2").focusWorkspace())
+        try file.save(capture())
+        chrome.unbindFromParent()
+        try file.save(capture())
+        assertEquals(try #require(file.load()).windows, [])
+
+        setUpWorkspacesForTests()
+        restorePersistedWorld(try #require(file.load()).toRestore(bootSessionId: "boot-b", now: Date()))
+
+        assertEquals(globalFocus.workspace.name, "1")
+        assertEquals(mainMonitorInfo.visibleWorkspace.name, "1")
+        assertEquals(appsToRestoreAfterReboot?.apps.values.map { $0.workspaces.sorted() }, [["1", "2", "4"]])
+        assertNil(capture().beforeShutdown)
+    }
+
+    @Test func testChangesMadeWhileMacOsAsksToConfirmTheRestartAreRestored() {
+        let window = TestWindow.new(id: 1, parent: Workspace.get(byName: "a").rootTilingContainer)
+        onMacShutdownNotice(.restartInitiated)
+        window.bind(to: Workspace.get(byName: "b").rootTilingContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+        onMacShutdownNotice(.logoutContinued)
+        assertEquals(capture().beforeShutdown?.windows.map(\.workspace), ["b"])
+    }
+
+    @Test func testNoticeAfterAnAppQuitKeepsTheEarlierLayout() {
+        TestWindow.new(id: 1, parent: Workspace.get(byName: "a").rootTilingContainer)
+        let quit = TestWindow.new(id: 2, parent: Workspace.get(byName: "b").rootTilingContainer)
+        onMacShutdownNotice(.shutdownInitiated)
+        quit.unbindFromParent()
+        onMacShutdownNotice(.logoutContinued)
+        assertEquals(capture().beforeShutdown?.windows.map(\.workspace), ["a", "b"])
+    }
+
+    @Test func testCancelledRestartSavesLaterChanges() {
+        TestWindow.new(id: 1, parent: Workspace.get(byName: "a").rootTilingContainer)
+        let quit = TestWindow.new(id: 2, parent: Workspace.get(byName: "b").rootTilingContainer)
+        onMacShutdownNotice(.restartInitiated)
+        onMacShutdownNotice(.logoutContinued)
+        quit.unbindFromParent()
+        onMacShutdownNotice(.logoutCancelled)
+        TestWindow.new(id: 3, parent: Workspace.get(byName: "c").rootTilingContainer)
+
+        assertNil(capture().beforeShutdown)
+        let restored = capture().toRestore(bootSessionId: "boot-b", now: Date()).appsToRestoreAfterReboot
+        assertEquals(restored?.apps.values.map(\.workspaces), [["a", "c"]])
+
+        // The next restart starts over from what is open then
+        onMacShutdownNotice(.restartInitiated)
+        assertEquals(capture().beforeShutdown?.windows.map(\.workspace), ["a", "c"])
+    }
+
+    /// AeroSpace restarts while macOS asks to confirm the restart: it can't know whether that was cancelled meanwhile
+    @Test func testLayoutBeforeShutdownIsNotUsedInTheSameBoot() {
+        let window = TestWindow.new(id: 1, parent: Workspace.get(byName: "a").rootTilingContainer)
+        onMacShutdownNotice(.restartInitiated)
+        window.bind(to: Workspace.get(byName: "b").rootTilingContainer, adaptiveWeight: 1, index: INDEX_BIND_LAST)
+
+        let world = capture().toRestore(bootSessionId: "boot-a", now: Date())
+        assertEquals(world.windows.map(\.workspace), ["b"])
+        assertNil(world.beforeShutdown)
+    }
+
+    @Test func testShutdownNoticesAreInTheDecisionLog() {
+        TestWindow.new(id: 1, parent: Workspace.get(byName: "a").rootTilingContainer)
+        decisionLogEntriesForTests.withLock { $0 = [] }
+        onMacShutdownNotice(.restartInitiated)
+        onMacShutdownNotice(.logoutCancelled)
+
+        let entries = decisionLogEntriesForTests.withLock { $0 }.filter { $0.kind == "mac-shutdown" }
+        assertEquals(entries.map { $0["notice"] }, ["com.apple.restartInitiated", "com.apple.logoutCancelled"])
+        assertEquals(entries.map { $0["windows"] }, [1, .null])
+    }
+
+    @Test func testAppsToRestoreAfterARebootHaveAPlaceForEachSavedWindow() {
         let now = Date()
         let world = worldWithWindows([
             PersistedWindow(pid: 7, windowId: 1, appBundleId: "one-workspace", workspace: "b", isFloating: false),
@@ -243,74 +330,70 @@ struct PersistedWorldTest {
             AppsToRestoreAfterReboot(
                 until: now.addingTimeInterval(AppsToRestoreAfterReboot.period),
                 apps: [
-                    "one-workspace": AppWindowsToRestore(workspace: "b", isFloating: false, count: 2),
-                    "floating-and-tiled": AppWindowsToRestore(workspace: "d", isFloating: nil, count: 2),
-                    "floating": AppWindowsToRestore(workspace: "e", isFloating: true, count: 1),
+                    "one-workspace": AppWindowsToRestore(workspaces: ["b", "b"], isFloating: false),
+                    "two-workspaces": AppWindowsToRestore(workspaces: ["a", "c"], isFloating: false),
+                    // on-window-detected runs for these: a rule that floated some of them must float them again
+                    "floating-and-tiled": AppWindowsToRestore(workspaces: ["d", "d"], isFloating: nil),
+                    "floating": AppWindowsToRestore(workspaces: ["e"], isFloating: true),
                 ],
             ),
         )
     }
 
-    @Test func testAfterARebootAsManyWindowsAsTheAppHadAreRestored() {
-        let now = Date()
-        restorePersistedWorld(worldWithWindows([
-            PersistedWindow(pid: 7, windowId: 1, appBundleId: "app", workspace: "b", isFloating: false),
-            PersistedWindow(pid: 7, windowId: 2, appBundleId: "app", workspace: "b", isFloating: false),
-        ]).toRestore(bootSessionId: "boot-b", now: now))
+    @Test func testAfterARebootEachWorkspaceGetsAsManyWindowsOfTheAppAsItHad() {
+        restoreAfterReboot(workspacesOfApp: ["2", "2", "5"])
+        assertNil(placeAfterReboot(windowId: 1, appBundleId: "another app", isStartup: true))
+        assertNil(placeAfterReboot(windowId: 1, appBundleId: nil, isStartup: true))
 
-        assertNil(windowToRestoreAfterReboot(appBundleId: "another app", now: now))
-        assertNil(windowToRestoreAfterReboot(appBundleId: nil, now: now))
-        markWindowRestoredAfterReboot(appBundleId: "app")
-        assertEquals(windowToRestoreAfterReboot(appBundleId: "app", now: now)?.workspace, "b")
-        markWindowRestoredAfterReboot(appBundleId: "app")
-        // A third window is a new one
-        assertNil(windowToRestoreAfterReboot(appBundleId: "app", now: now))
+        assertEquals((11 ... 13).map { register(OpaqueWindowId($0), isStartup: false) }, ["2", "2", "5"])
+        // The user opened a fourth window
+        assertNil(register(14, isStartup: false))
     }
 
-    @Test func testOnWindowDetectedRunsAfterARebootOnlyWhenTheLayoutWasNotSaved() {
-        assertTrue(isRestoredWithItsLayout(isRestoredAfterRestart: true, restoredAfterReboot: nil))
-        assertFalse(isRestoredWithItsLayout(isRestoredAfterRestart: false, restoredAfterReboot: nil))
-        assertTrue(isRestoredWithItsLayout(
-            isRestoredAfterRestart: false,
-            restoredAfterReboot: AppWindowsToRestore(workspace: "b", isFloating: false, count: 1),
-        ))
-        // The app had floating and tiled windows: a rule that floated some of them must float them again
-        assertFalse(isRestoredWithItsLayout(
-            isRestoredAfterRestart: false,
-            restoredAfterReboot: AppWindowsToRestore(workspace: "b", isFloating: nil, count: 2),
-        ))
+    /// The app has more windows than AeroSpace saved, for example one that was minimized
+    @Test func testWindowsReopenedBeforeAeroSpaceStartedNeverFallBackToTheVisibleWorkspace() {
+        restoreAfterReboot(workspacesOfApp: ["2", "5"])
+        assertEquals((11 ... 13).map { register(OpaqueWindowId($0), isStartup: true) }, ["2", "5", "2"])
+    }
+
+    /// The screen locks and unlocks, and the app reports the same window again
+    @Test func testWindowThatComesBackDoesNotGoWhereItsAppWasBeforeTheReboot() {
+        restoreAfterReboot(workspacesOfApp: ["2", "5"])
+        assertEquals(register(11, isStartup: true), "2")
+
+        assertNil(placeAfterReboot(windowId: 11, appBundleId: "app", isStartup: false))
+        assertEquals(register(12, isStartup: false), "5")
     }
 
     @Test func testWindowsShowingUpAfterTheRebootPeriodAreNew() {
         let now = Date()
-        restorePersistedWorld(worldWithWindows([
-            PersistedWindow(pid: 7, windowId: 1, appBundleId: "app", workspace: "b", isFloating: false),
-        ]).toRestore(bootSessionId: "boot-b", now: now))
+        restoreAfterReboot(workspacesOfApp: ["b"], now: now)
         let end = now.addingTimeInterval(AppsToRestoreAfterReboot.period)
 
-        assertNotNil(windowToRestoreAfterReboot(appBundleId: "app", now: end.addingTimeInterval(-1)))
-        assertNil(windowToRestoreAfterReboot(appBundleId: "app", now: end))
+        assertNotNil(placeAfterReboot(windowId: 1, appBundleId: "app", isStartup: false, now: end.addingTimeInterval(-1)))
+        assertNil(placeAfterReboot(windowId: 1, appBundleId: "app", isStartup: false, now: end))
         assertNil(capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-b", now: end).appsToRestoreAfterReboot)
     }
 
     /// AeroSpace restarts (an update, a crash) before macOS has reopened every window it restores after the reboot
     @Test func testAppsToRestoreAfterARebootSurviveARestartInTheSameBoot() throws {
         let now = Date()
-        restorePersistedWorld(worldWithWindows([
-            PersistedWindow(pid: 7, windowId: 1, appBundleId: "app", workspace: "b", isFloating: false),
-            PersistedWindow(pid: 7, windowId: 2, appBundleId: "app", workspace: "b", isFloating: false),
-        ]).toRestore(bootSessionId: "boot-b", now: now))
-        markWindowRestoredAfterReboot(appBundleId: "app")
+        restoreAfterReboot(workspacesOfApp: ["b", "c"], now: now)
+        register(11, isStartup: true)
         let file = PersistedWorldFile(url: try temporaryFileUrl())
         try file.save(capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-b", now: now))
 
         setUpWorkspacesForTests()
         restorePersistedWorld(try #require(file.load()).toRestore(bootSessionId: "boot-b", now: now))
 
-        assertEquals(
-            windowToRestoreAfterReboot(appBundleId: "app", now: now),
-            AppWindowsToRestore(workspace: "b", isFloating: false, count: 1),
-        )
+        assertEquals(placeAfterReboot(windowId: 12, appBundleId: "app", isStartup: false, now: now)?.workspace, "c")
+    }
+
+    @Test func testAppsToRestoreAreForgottenOnceTheirWindowsAreBack() {
+        restoreAfterReboot(workspacesOfApp: ["b"])
+        assertNotNil(capture().appsToRestoreAfterReboot)
+        register(11, isStartup: false)
+        assertNil(capture().appsToRestoreAfterReboot)
     }
 
     @Test func testFileSavedBeforeAppsToRestoreAfterRebootIsRead() throws {
@@ -331,6 +414,24 @@ struct PersistedWorldTest {
         cacheClosedWindowIfNeeded()
         rememberDroppedWindowOfRunningApp(window)
         window.unbindFromParent()
+    }
+
+    private func capture() -> PersistedWorld {
+        capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a")
+    }
+
+    private func restoreAfterReboot(workspacesOfApp workspaces: [String], now: Date = Date()) {
+        restorePersistedWorld(worldWithWindows(workspaces.enumerated().map { index, workspace in
+            PersistedWindow(pid: 7, windowId: UInt32(index), appBundleId: "app", workspace: workspace, isFloating: false)
+        }).toRestore(bootSessionId: "boot-b", now: now))
+    }
+
+    /// What MacWindow.getOrRegister does with a window of the app. Returns the workspace restored for it
+    @discardableResult
+    private func register(_ windowId: OpaqueWindowId, isStartup: Bool) -> String? {
+        let place = placeAfterReboot(windowId: windowId, appBundleId: "app", isStartup: isStartup)
+        markWindowRegisteredAfterReboot(windowId, appBundleId: "app", tookPlace: place != nil)
+        return place?.workspace
     }
 
     private func worldWithWindows(_ windows: [PersistedWindow]) -> PersistedWorld {

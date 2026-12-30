@@ -60,8 +60,10 @@ final class MacWindow: Window {
         if isRestoredAfterReboot, let appBundleId = macApp.rawAppBundleId { markWindowRestoredAfterReboot(appBundleId: appBundleId) }
 
         try await debugWindowsIfRecording(window, .cancellable)
-        // A window restored after an AeroSpace restart or a reboot isn't new: on-window-detected already ran for it
-        let isRestored = restored != nil || isRestoredAfterReboot
+        let isRestored = isRestoredWithItsLayout(
+            isRestoredAfterRestart: restored != nil,
+            restoredAfterReboot: isRestoredAfterReboot ? restoredAfterReboot : nil,
+        )
         let isRestoredFromClosedWindowsCache = !isRestored
             ? try await restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window)
             : false
@@ -293,6 +295,13 @@ private func unbindAndGetBindingDataForNewWindow(
             case .tiling: unbindAndGetBindingDataForNewTilingWindow(workspace(), window: window)
         }
     }
+}
+
+/// A window restored after an AeroSpace restart or a reboot isn't new: on-window-detected already ran for it, and its saved
+/// layout stands in for what the callback did, so the callback doesn't run again. The windows of an app that had floating
+/// and tiled windows before a reboot have no saved layout, so the callback runs for them and the user's rules decide again.
+func isRestoredWithItsLayout(isRestoredAfterRestart: Bool, restoredAfterReboot: AppWindowsToRestore?) -> Bool {
+    isRestoredAfterRestart || restoredAfterReboot?.isFloating != nil
 }
 
 enum NewWindowPlacement: Equatable {

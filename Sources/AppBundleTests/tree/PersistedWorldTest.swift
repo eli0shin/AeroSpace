@@ -267,6 +267,20 @@ struct PersistedWorldTest {
         assertNil(windowToRestoreAfterReboot(appBundleId: "app", now: now))
     }
 
+    @Test func testOnWindowDetectedRunsAfterARebootOnlyWhenTheLayoutWasNotSaved() {
+        assertTrue(isRestoredWithItsLayout(isRestoredAfterRestart: true, restoredAfterReboot: nil))
+        assertFalse(isRestoredWithItsLayout(isRestoredAfterRestart: false, restoredAfterReboot: nil))
+        assertTrue(isRestoredWithItsLayout(
+            isRestoredAfterRestart: false,
+            restoredAfterReboot: AppWindowsToRestore(workspace: "b", isFloating: false, count: 1),
+        ))
+        // The app had floating and tiled windows: a rule that floated some of them must float them again
+        assertFalse(isRestoredWithItsLayout(
+            isRestoredAfterRestart: false,
+            restoredAfterReboot: AppWindowsToRestore(workspace: "b", isFloating: nil, count: 2),
+        ))
+    }
+
     @Test func testWindowsShowingUpAfterTheRebootPeriodAreNew() {
         let now = Date()
         restorePersistedWorld(worldWithWindows([

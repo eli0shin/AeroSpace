@@ -70,7 +70,7 @@ struct AppsToRestoreAfterReboot: Codable, Equatable, Sendable {
 
 struct AppWindowsToRestore: Codable, Equatable, Sendable {
     let workspace: String
-    /// nil when some were floating and some tiled: each is then placed by its window type
+    /// nil when some were floating and some tiled: each is then placed by its window type and on-window-detected runs for it
     let isFloating: Bool?
     /// How many of the app's windows can still come back
     var count: Int

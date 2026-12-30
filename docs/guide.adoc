@@ -254,6 +254,39 @@ after-startup-command = [
 ]
 ----
 
+[#app-workspaces]
+=== Apps that open at login on their workspace
+
+You can list apps with the workspace each belongs to in `app-workspaces.json`, a file in the same folder as your config (e.g. `+${XDG_CONFIG_HOME}/aerospace/app-workspaces.json+`).
+It's a JSON object from the app's bundle id to the workspace name. Both are strings:
+
+[source,json]
+----
+{
+    "com.google.Chrome": "2",
+    "com.apple.mail": "9"
+}
+----
+
+`aerospace list-apps` prints the bundle ids of the running apps.
+
+*At login*, AeroSpace opens every app on the list that isn't open yet, without bringing it to the front.
+It does so once per login, when it first starts (see `start-at-login`).
+If you quit an app, it stays closed until you open it or log in again, even if AeroSpace restarts.
+
+*The first window of an app on the list*, one that opens while the app has no other window, goes to the app's workspace.
+Further windows open on the focused workspace, as the windows of any other app do.
+<<on-window-detected-callback,`on-window-detected`>> runs for all of them.
+
+*After the Mac restarts*, windows go back to the workspaces they were on, but at least one window of each app on the list goes to the app's workspace.
+
+AeroSpace doesn't move windows that are already open: neither when you change the list, nor back when you move a window to another workspace.
+
+The list is loaded and reloaded together with the config, and `auto-reload-config` watches it too.
+Mistakes in it are reported the way mistakes in the config are.
+An entry with a mistake is skipped. If the file isn't valid JSON, AeroSpace keeps the list it had.
+Without the file, no app is assigned.
+
 [#exec-env-vars]
 === exec-* Environment Variables
 

@@ -14,7 +14,10 @@ import Common
         let popup = (node as! MacWindow)
         let windowLevel = try await popup.getWindowLevel(.cancellable)
         if try await popup.isWindowHeuristic(windowLevel, .cancellable) == .res(true) {
-            if case .res = try await popup.relayoutWindow(on: globalFocus.workspace, .cancellable) {
+            let place = popup.placeOfFormerPopup()
+            let workspace = place.map { Workspace.get(byName: $0.workspace) } ?? globalFocus.workspace
+            if case .res = try await popup.relayoutWindow(on: workspace, .cancellable) {
+                if let place { popup.markFormerPopupPlaced(place) }
                 await runOnWindowDetected(ifConventional: popup)
             }
         }

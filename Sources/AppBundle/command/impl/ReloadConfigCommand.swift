@@ -39,7 +39,7 @@ struct ReloadConfigResult {
         let lines = errors + warnings
         switch true {
             case !errors.isEmpty:
-                let msg = failedToParseMsg(configUrl: result.configUrl, errorsCount: parseResult.errors.count, warningsCount: parseResult.warnings.count, lines: lines)
+                let msg = failedToParseMsg(urls: result.urlsWithErrors, errorsCount: parseResult.errors.count, warningsCount: parseResult.warnings.count, lines: lines)
                 MessageModel.shared.message = Message(body: msg, containsWarnings: containsWarnings)
             case warningsAsErrors && !warnings.isEmpty:
                 let msg = parsedWithWarningsMsg(configUrl: result.configUrl, warningsCount: parseResult.warnings.count, lines: lines)
@@ -71,9 +71,9 @@ struct ReloadConfigResult {
     )
 }
 
-private func failedToParseMsg(configUrl: URL, errorsCount: Int, warningsCount: Int, lines: [String]) -> String {
-    let path = configUrl.absoluteURL.path.singleQuoted
-    let header = "Failed to parse \(path). \(errorsCount) error(s). \(warningsCount) warning(s)"
+func failedToParseMsg(urls: [URL], errorsCount: Int, warningsCount: Int, lines: [String]) -> String {
+    let paths = urls.map(\.absoluteURL.path.singleQuoted).joined(separator: " and ")
+    let header = "Failed to parse \(paths). \(errorsCount) error(s). \(warningsCount) warning(s)"
     return "\(header)\n\n\(lines.joined(separator: "\n\n"))"
 }
 

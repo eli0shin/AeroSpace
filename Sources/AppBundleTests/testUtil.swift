@@ -83,6 +83,7 @@ func setUpWorkspacesForTests() {
     appsToRestoreAfterReboot = nil
     windowsRegisteredAfterReboot = []
     layoutBeforeShutdown = nil
+    windowsOutOfSight = [:]
 }
 
 extension ParsedCmd {

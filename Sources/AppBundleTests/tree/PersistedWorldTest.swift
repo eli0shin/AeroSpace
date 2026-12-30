@@ -19,7 +19,7 @@ struct PersistedWorldTest {
         #expect(b.focusWorkspace())
 
         assertEquals(
-            capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a"),
+            capturePersistedWorld(isProcessAlive: { _ in true }, bootSessionId: "boot-a", loginSessionId: 7),
             PersistedWorld(
                 bootSessionId: "boot-a",
                 focusedWorkspace: "b",
@@ -29,6 +29,7 @@ struct PersistedWorldTest {
                     PersistedWindow(pid: 0, windowId: 2, appBundleId: testAppBundleId, workspace: "a", isFloating: true),
                     PersistedWindow(pid: 0, windowId: 3, appBundleId: testAppBundleId, workspace: "b", isFloating: false),
                 ],
+                loginSessionId: 7,
             ),
         )
     }

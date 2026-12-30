@@ -14,7 +14,7 @@ struct AppWorkspacesTest {
         setUpWorkspacesForTests()
         resetClosedWindowsCache()
         // A window of another app is always on screen, so the macOS Space of AeroSpace's windows is showing
-        TestWindow.new(id: 100, parent: Workspace.get(byName: "1").rootTilingContainer, app: .another)
+        TestWindow.new(id: 100, parent: Workspace.get(byName: "1").rootTilingContainer, app: .another).lastKnownNativeState = .normal
         config.appWorkspaces = [app: "4"]
     }
 
@@ -67,6 +67,7 @@ struct AppWorkspacesTest {
     /// `aerospace close`, and the app asks whether to save or doesn't close it at all
     @Test func testWindowThatDidNotCloseStaysOnItsWorkspace() {
         let window = TestWindow.new(id: 1, parent: Workspace.get(byName: "5").rootTilingContainer)
+        window.lastKnownNativeState = .normal
         rememberDroppedWindowOfRunningApp(window, isInClosedWindowsCache: false)
         window.unbindFromParent()
         capture(onScreen: [1, 100])
@@ -116,7 +117,53 @@ struct AppWorkspacesTest {
         assertEquals(place(1, onScreen: [1])?.workspace, "5")
     }
 
+    /// The same, but a light session registers the fullscreen window and saves before AeroSpace has read that it's fullscreen
+    @Test func testFullscreenWindowThatWasJustRegisteredDoesNotMakeOtherWindowsLookClosed() async throws {
+        config.automaticallyUnhideMacosHiddenApps = true // Whether an app is hidden can only be read from a real app
+        for window in Workspace.all.flatMap(\.allLeafWindowsRecursive) { window.unbindFromParent() }
+        drop(TestWindow.new(id: 1, parent: Workspace.get(byName: "5").rootTilingContainer))
+        resetClosedWindowsCache()
+        let fullscreen = TestWindow.new(id: 3, parent: Workspace.get(byName: "2").rootTilingContainer, app: .another)
+        fullscreen.isMacosFullscreenForTest = true
+        capture(onScreen: [3], kept: [1])
+        try await normalizeLayoutReason()
+        capture(onScreen: [3], kept: [1])
+        assertEquals(place(1, onScreen: [1])?.workspace, "5")
+    }
+
+    /// Displays have separate Spaces: one shows an app in macOS fullscreen, the other one AeroSpace's windows
+    @Test func testWindowBehindAFullscreenAppOnAnotherMonitorIsNotTakenForClosed() throws {
+        drop(TestWindow.new(id: 1, parent: Workspace.get(byName: "5").rootTilingContainer))
+        resetClosedWindowsCache()
+        // Tests have a single monitor
+        let key = PersistedWindowKey(pid: 0, windowId: 1)
+        windowsOutOfSight[key] = WindowOutOfSight(saved: try #require(windowsOutOfSight[key]).saved, monitor: Point(x: 1920, y: 0))
+        capture(onScreen: [100], kept: [1])
+        assertEquals(place(1, onScreen: [1, 100])?.workspace, "5")
+    }
+
+    @Test func testNativeStateIsKnownOnceTheAppTellsIt() async throws {
+        config.automaticallyUnhideMacosHiddenApps = true
+        let window = TestWindow.new(id: 1, parent: Workspace.get(byName: "5").rootTilingContainer)
+        window.nativeStateReadTimesOut = true
+        try await normalizeLayoutReason()
+        assertNil(window.monitorIfKnownToBeNormal)
+        window.nativeStateReadTimesOut = false
+        try await normalizeLayoutReason()
+        assertEquals(window.monitorIfKnownToBeNormal, mainMonitorInfo.rect.topLeftCorner)
+    }
+
     // MARK: AeroSpace restarts
+
+    /// The app closed its window but keeps it, AeroSpace restarts (an update), and the app shows the window again
+    @Test func testClosedWindowThatTheAppShowsAgainAfterAnAeroSpaceRestartIsItsFirstWindow() {
+        drop(TestWindow.new(id: 1, parent: Workspace.get(byName: "5").rootTilingContainer))
+        #expect(isInClosedWindowsCache(1))
+        let world = capture(onScreen: [100], kept: [1])
+        assertEquals(world.windows.map(\.windowId), [100])
+        restart(world)
+        assertEquals(place(1, isStartup: true, onScreen: [1, 100])?.reason, .firstWindowOfAppOnList)
+    }
 
     @Test func testMovedWindowStaysAfterAnAeroSpaceRestart() {
         TestWindow.new(id: 1, parent: Workspace.get(byName: "5").rootTilingContainer)
@@ -257,6 +304,7 @@ struct AppWorkspacesTest {
 
     /// What MacWindow.garbageCollect does with a window missing from its running app's window list
     private func drop(_ window: TestWindow) {
+        window.lastKnownNativeState = .normal
         cacheClosedWindowIfNeeded()
         rememberDroppedWindowOfRunningApp(window)
         window.unbindFromParent()

@@ -308,7 +308,7 @@ extension PersistedWorld {
     guard let workspace = window.nodeWorkspace, let persisted = PersistedWindow(window, workspace) else { return }
     if isInClosedWindowsCache { droppedWindowsOfRunningApps[window.windowId] = persisted }
     if let appBundleId = persisted.appBundleId, config.appWorkspaces[appBundleId] != nil {
-        windowsOutOfSight[persisted.key] = WindowOutOfSight(saved: persisted, isInLayout: window.layoutReason == .standard)
+        windowsOutOfSight[persisted.key] = WindowOutOfSight(saved: persisted, monitor: window.monitorIfKnownToBeNormal)
     }
 }
 

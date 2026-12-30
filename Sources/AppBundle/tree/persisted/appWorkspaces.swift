@@ -16,8 +16,9 @@ import Common
 struct WindowOutOfSight {
     /// The window as it was just before
     let saved: PersistedWindow
-    /// false if it was in macOS fullscreen or its app was hidden. The window server doesn't list such a window as on screen
-    let isInLayout: Bool
+    /// The top left corner of the monitor it was on, if AeroSpace knew it to be a normal window there.
+    /// nil if it may have been in macOS fullscreen or its app hidden: then it can be open without being on screen
+    let monitor: Point?
 }
 
 @MainActor var windowsOutOfSight: [PersistedWindowKey: WindowOutOfSight] = [:]
@@ -43,12 +44,13 @@ struct WindowServerWindows {
     }
 
     /// Whether a window that AeroSpace doesn't see is still open
-    @MainActor func isOpen(_ windowId: UInt32, isInLayout: Bool) -> Bool {
-        if onScreen.contains(windowId) { return true }
-        if !all.contains(windowId) { return false }
-        // It's either closed and kept by its app, or on a macOS Space that isn't showing. The windows AeroSpace lays out are
-        // on that Space too, so if any of them is on screen, the Space is showing
-        return !isInLayout || onScreen.isDisjoint(with: nativeIdsOfWindowsInLayout())
+    @MainActor func isOpen(_ window: WindowOutOfSight) -> Bool {
+        if onScreen.contains(window.saved.windowId) { return true }
+        if !all.contains(window.saved.windowId) { return false }
+        // It's either closed and kept by its app, or on a macOS Space that isn't showing. The normal windows of its monitor
+        // are on that Space too, so if any of them is on screen, the Space is showing. Each monitor can show another Space
+        guard let monitor = window.monitor else { return true }
+        return onScreen.isDisjoint(with: nativeIdsOfNormalWindows(on: monitor))
     }
 }
 
@@ -111,18 +113,26 @@ struct KnownPlace: Equatable {
     let registered = Workspace.all.flatMap(\.allLeafWindowsRecursive) + macosMinimizedWindowsContainer.children.filterIsInstance(of: Window.self)
     if registered.contains(where: { $0.app.rawAppBundleId == appBundleId && $0.windowId != windowId }) { return true }
 
-    let unseen = (windowsOutOfSight.values + windowsToRestore.values.map { WindowOutOfSight(saved: $0, isInLayout: true) })
+    let unseen = (windowsOutOfSight.values + windowsToRestore.values.map { WindowOutOfSight(saved: $0, monitor: nil) })
         .filter { $0.saved.appBundleId == appBundleId }
     if unseen.isEmpty { return false }
     guard let windowServer = windowServer() else { return true }
-    return unseen.contains { windowServer.isOpen($0.saved.windowId, isInLayout: $0.isInLayout) }
+    return unseen.contains { windowServer.isOpen($0) }
 }
 
-@MainActor private func nativeIdsOfWindowsInLayout() -> Set<UInt32> {
+@MainActor private func nativeIdsOfNormalWindows(on monitor: Point) -> Set<UInt32> {
     Workspace.all.flatMap(\.allLeafWindowsRecursive)
-        .filter { $0.layoutReason == .standard }
+        .filter { $0.monitorIfKnownToBeNormal == monitor }
         .compactMap(\.nativeWindowIdForPersistence)
         .toSet()
+}
+
+extension Window {
+    /// AeroSpace lays out a window in macOS fullscreen like any other until it has read the window's state, so
+    /// layoutReason alone doesn't tell
+    @MainActor var monitorIfKnownToBeNormal: Point? {
+        layoutReason == .standard && lastKnownNativeState == .normal ? nodeMonitorInfo?.rect.topLeftCorner : nil
+    }
 }
 
 @MainActor func markWindowInSight(_ windowId: OpaqueWindowId, pid: Int32, nativeWindowId: UInt32?, _ place: KnownPlace?) {
@@ -136,9 +146,10 @@ struct KnownPlace: Equatable {
 @MainActor func forgetClosedWindowsOutOfSight(isProcessAlive: (Int32) -> Bool, _ windowServer: () -> WindowServerWindows?) {
     if windowsOutOfSight.isEmpty { return }
     let windowServer = windowServer()
-    windowsOutOfSight = windowsOutOfSight.filter { key, window in
-        isProcessAlive(key.pid) && windowServer?.isOpen(key.windowId, isInLayout: window.isInLayout) != false
-    }
+    let closed = windowsOutOfSight.filter { key, window in !isProcessAlive(key.pid) || windowServer?.isOpen(window) == false }
+    for key in closed.keys { windowsOutOfSight.removeValue(forKey: key) }
+    // Or it would be saved, and go back to where it was if it's shown again after AeroSpace restarts
+    droppedWindowsOfRunningApps = droppedWindowsOfRunningApps.filter { closed[$0.value.key] == nil }
 }
 
 struct LoginCheck: Equatable {
@@ -175,7 +186,7 @@ struct AppLauncher {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: appBundleId) else { return false }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = false
-            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { @Sendable _, error in
                 guard let error else { return }
                 recordDecision("open-at-login", ["app": .string(appBundleId), "decision": .string("macOS couldn't open it: \(error.localizedDescription)")])
             }

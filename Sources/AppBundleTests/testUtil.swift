@@ -80,6 +80,7 @@ func setUpWorkspacesForTests() {
     global_layoutForNextDetectedWindow = nil
     windowsToRestore = [:]
     droppedWindowsOfRunningApps = [:]
+    appsToRestoreAfterReboot = nil
 }
 
 extension ParsedCmd {

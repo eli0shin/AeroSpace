@@ -26,16 +26,19 @@ final class MacWindow: Window {
         if let existing = allWindowsMap[windowId] { return existing }
         let rect = try await macApp.getAxRect(windowId, .cancellable)
         let restored = windowToRestore(pid: macApp.pid, windowId: macApp.nativeWindowId(of: windowId), appBundleId: macApp.rawAppBundleId)
+        let restoredAfterReboot = restored == nil ? windowToRestoreAfterReboot(appBundleId: macApp.rawAppBundleId) : nil
         let data = try await unbindAndGetBindingDataForNewWindow(
             windowId,
             macApp,
             // Resolved after the AX requests: a workspace looked up before them could be garbage collected meanwhile
-            restored.map { Workspace.get(byName: $0.workspace) } ?? (
-                isStartup
-                    ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
-                    : globalFocus.workspace
-            ),
-            restoredIsFloating: restored?.isFloating,
+            restored.map { Workspace.get(byName: $0.workspace) }
+                ?? restoredAfterReboot.map { Workspace.get(byName: $0.workspace) }
+                ?? (
+                    isStartup
+                        ? (rect?.center.monitorApproximation ?? mainMonitorInfo).visibleWorkspace
+                        : globalFocus.workspace
+                ),
+            restoredIsFloating: restored?.isFloating ?? restoredAfterReboot?.isFloating,
             window: nil,
             .cancellable,
         )
@@ -52,10 +55,14 @@ final class MacWindow: Window {
         let window = MacWindow(windowId, macApp, lastFloatingSize: rect?.size, parent: data.parent, adaptiveWeight: data.adaptiveWeight, index: data.index)
         allWindowsMap[windowId] = window
         if let restored { markWindowRestored(restored) }
+        // A popup isn't saved, so it isn't one of the app's windows from before the reboot
+        let isRestoredAfterReboot = restoredAfterReboot != nil && data.parent !== macosPopupWindowsContainer
+        if isRestoredAfterReboot, let appBundleId = macApp.rawAppBundleId { markWindowRestoredAfterReboot(appBundleId: appBundleId) }
 
         try await debugWindowsIfRecording(window, .cancellable)
-        // A window restored after an AeroSpace restart isn't new: on-window-detected already ran for it
-        let isRestoredFromClosedWindowsCache = restored == nil
+        // A window restored after an AeroSpace restart or a reboot isn't new: on-window-detected already ran for it
+        let isRestored = restored != nil || isRestoredAfterReboot
+        let isRestoredFromClosedWindowsCache = !isRestored
             ? try await restoreClosedWindowsCacheIfNeeded(newlyDetectedWindow: window)
             : false
         recordDecision("window-registered", [
@@ -64,14 +71,16 @@ final class MacWindow: Window {
             "reason": .string(
                 restored != nil
                     ? "restored after an AeroSpace restart: the workspace it was on before"
-                    : isRestoredFromClosedWindowsCache
-                        ? "the window was closed recently: AeroSpace restored the layout from before it closed"
-                        : isStartup
-                            ? "startup: the visible workspace of the monitor the window is on"
-                            : "new window: the focused workspace",
+                    : isRestoredAfterReboot
+                        ? "restored after a reboot: the workspace its app's windows were on before"
+                        : isRestoredFromClosedWindowsCache
+                            ? "the window was closed recently: AeroSpace restored the layout from before it closed"
+                            : isStartup
+                                ? "startup: the visible workspace of the monitor the window is on"
+                                : "new window: the focused workspace",
             ),
         ])
-        if restored == nil && !isRestoredFromClosedWindowsCache {
+        if !isRestored && !isRestoredFromClosedWindowsCache {
             await runOnWindowDetected(ifConventional: window)
         }
         return window

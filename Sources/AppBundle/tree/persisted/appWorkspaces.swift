@@ -6,6 +6,10 @@ import Common
 // The list is consulted only when AeroSpace registers a window: the first window of an app, one that opens while the app
 // has no other window, goes to the app's workspace. A window that AeroSpace already placed stays where it is.
 //
+// An app that relaunches itself, for example to update, starts its new copy while the old one is still closing. The old
+// copy's windows can outlive the new copy's first window by seconds, and nothing tells that they're about to go. So only
+// the windows of the same process count as the app's other windows.
+//
 // "The app has no other window" can't be read off the windows AeroSpace manages. When the screen locks, AeroSpace drops
 // every window although all of them are still open (see closedWindowsCache), and after AeroSpace restarts it registers
 // them one by one. On the other hand, some apps close their window by hiding it and show the same window again later.
@@ -104,17 +108,22 @@ struct KnownPlace: Equatable {
         return KnownPlace(workspace: window.saved.workspace, isFloating: window.saved.isFloating, reason: .stillOpen)
     }
     if placeAfterReboot?.workspace == workspaceOnList { return placeAfterReboot }
-    if hasOtherWindow(than: windowId, appBundleId: appBundleId, windowServer) { return placeAfterReboot }
+    if hasOtherWindow(than: windowId, pid: pid, appBundleId: appBundleId, windowServer) { return placeAfterReboot }
     return KnownPlace(workspace: workspaceOnList, isFloating: nil, reason: .firstWindowOfAppOnList)
 }
 
-/// Popups don't count
-@MainActor private func hasOtherWindow(than windowId: OpaqueWindowId, appBundleId: String, _ windowServer: () -> WindowServerWindows?) -> Bool {
+/// Popups don't count, and neither do the windows of another running copy of the app
+@MainActor private func hasOtherWindow(
+    than windowId: OpaqueWindowId,
+    pid: Int32,
+    appBundleId: String,
+    _ windowServer: () -> WindowServerWindows?,
+) -> Bool {
     let registered = Workspace.all.flatMap(\.allLeafWindowsRecursive) + macosMinimizedWindowsContainer.children.filterIsInstance(of: Window.self)
-    if registered.contains(where: { $0.app.rawAppBundleId == appBundleId && $0.windowId != windowId }) { return true }
+    if registered.contains(where: { $0.app.pid == pid && $0.windowId != windowId }) { return true }
 
     let unseen = (windowsOutOfSight.values + windowsToRestore.values.map { WindowOutOfSight(saved: $0, monitor: nil) })
-        .filter { $0.saved.appBundleId == appBundleId }
+        .filter { $0.saved.pid == pid && $0.saved.appBundleId == appBundleId }
     if unseen.isEmpty { return false }
     guard let windowServer = windowServer() else { return true }
     return unseen.contains { windowServer.isOpen($0) }

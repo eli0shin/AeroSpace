@@ -69,7 +69,7 @@ func setUpWorkspacesForTests() {
     check(globalFocus.workspace === Workspace.all.singleOrNil(), Workspace.all.map(\.description).joined(separator: ", "))
     check(mainMonitorInfo.setVisibleWorkspace(globalFocus.workspace))
 
-    for app in [TestApp.shared, TestApp.another] {
+    for app in [TestApp.shared, TestApp.another, TestApp.sharedRelaunched] {
         app.focusedWindow = nil
         app.windows = []
         app.resetSimulatedSlowness()

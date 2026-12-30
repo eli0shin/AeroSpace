@@ -1,5 +1,11 @@
 # aerospace
 
+## 1.2.0
+
+### Minor Changes
+
+- [#30](https://github.com/eli0shin/AeroSpace/pull/30) [`124629d`](https://github.com/eli0shin/AeroSpace/commit/124629d27021d656a072d9d129b0f26ccdd1a218) Thanks [@eli0shin](https://github.com/eli0shin)! - Apps can be assigned to workspaces in `app-workspaces.json`, next to `aerospace.toml`. AeroSpace opens each app in it once per login, without bringing it to the front, and the app's first window goes to its workspace, also after the Mac restarts. Its further windows open as before, a window you move stays where you put it, and an app you quit stays closed.
+
 ## 1.1.6
 
 ### Patch Changes
